@@ -390,6 +390,14 @@ describe('outbound', () => {
     await expect(send({ phone: '9876501234', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ code: 'NOT_CONFIGURED', message: expect.stringContaining('template-send endpoint was not found') });
   });
 
+  it('surfaces Chat360 task per-recipient failure reason instead of raw JSON', async () => {
+    fakeChat360({ task: () => new Response(JSON.stringify({
+      msg: 'message not sent',
+      response: { response_id: 'f46ea537', response_result: [{ '917416561155': { 'sent status': 'failed', 'delivered status': false, message_id: 'Null', msg: 'template parameter count does not match' } }] },
+    }), { status: 400 }) });
+    await expect(send({ phone: '917416561155', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ message: expect.stringContaining('template parameter count does not match') });
+  });
+
   it('does not use a dashboard template that is not approved', async () => {
     fakeChat360({
       templates: () => new Response(JSON.stringify({ data: [] }), { status: 200 }),

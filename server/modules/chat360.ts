@@ -367,10 +367,37 @@ export function templateParamData(params: string[]): Record<string, string> {
 /** Chat360 sometimes answers 200 with an error in the body. */
 function bodyError(parsed: any): string {
   if (!parsed || typeof parsed !== 'object') return '';
+  const task = taskSendError(parsed);
+  if (task) return task;
   if (parsed.success === false || parsed.status === false || /^(error|fail(ed|ure)?)$/i.test(str(parsed.status))) {
     return str(parsed.message || parsed.detail || parsed.error || 'Chat360 reported an error');
   }
   return parsed.error && typeof parsed.error === 'string' ? parsed.error : '';
+}
+
+/**
+ * Chat360's task API (/service/v1/task) answers with a per-recipient result:
+ * `{ msg, response: { response_result: [ { "<number>": { "sent status": "failed", msg: <reason>, ... } } ] } }`.
+ * Pull the real per-recipient reason out, so the error is Meta's actual message, not a truncated blob of JSON.
+ */
+function taskSendError(parsed: any): string {
+  const results = parsed?.response?.response_result;
+  const top = str(parsed?.msg ?? parsed?.message);
+  if (Array.isArray(results)) {
+    for (const row of results) {
+      if (!row || typeof row !== 'object') continue;
+      for (const v of Object.values(row)) {
+        if (!v || typeof v !== 'object') continue;
+        const o = v as Record<string, unknown>;
+        const failed = /fail/i.test(str(o['sent status'] ?? o['sent_status'] ?? o.status)) || o['delivered status'] === false || str(o.message_id).toLowerCase() === 'null';
+        if (!failed) continue;
+        const why = str(o.msg ?? o.message ?? o.error ?? o.reason ?? o.error_message ?? o.failure_reason);
+        if (why) return top && top.toLowerCase() !== why.toLowerCase() ? `${top} — ${why}` : why;
+        return top;
+      }
+    }
+  }
+  return '';
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, ms = FETCH_TIMEOUT_MS) {
@@ -1416,7 +1443,7 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
     throw upstream(e?.name === 'AbortError' ? 'Chat360 did not respond within 20 seconds. Please try again.' : 'Could not reach Chat360: ' + (e?.message || e));
   }
   const parsed = safeJsonParse<any>(bodyText, {}) || {};
-  const rejected = code < 200 || code >= 300 ? truncate(str(parsed.detail || parsed.message || parsed.error || bodyText), 200) : bodyError(parsed);
+  const rejected = code < 200 || code >= 300 ? truncate(taskSendError(parsed) || str(parsed.detail || parsed.message || parsed.error || bodyText), 300) : bodyError(parsed);
   if (rejected) {
     await logError('chat360.send', 'UPSTREAM_' + code, truncate(bodyText, 500), '', ctx.user?.email || '', { url });
     if (isTemplate && (code === 401 || code === 403)) throw fail('NOT_CONFIGURED', `Chat360 did not accept the API key (HTTP ${code}). Copy it again from Chat360 → Settings → API Key.`);
