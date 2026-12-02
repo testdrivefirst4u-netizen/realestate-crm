@@ -379,7 +379,7 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
             counts={{ ...sidebarCounts, unreadChats }}
           />
 
-          <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+          <div className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
             <Topbar
               currentView={currentView}
               leads={data.leads}
@@ -426,6 +426,12 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
               onMore={() => setIsMobileSidebarOpen(true)}
             />
             {mounted && <NotificationPrompt />}
+            {/* the Team Chat dock bar (like Zoho's), on the bottom edge beside the sidebar — on every screen except Team Chat itself */}
+            {mounted && showTeamChat && currentView !== 'teamchat' && (
+              <Suspense fallback={null}>
+                <TeamChatDock leads={data.leads} onOpenLead={openLead} unread={unreadTeam} onUnreadChanged={() => void fetchUnreadTeam()} />
+              </Suspense>
+            )}
           </div>
 
           {mounted && (
@@ -512,13 +518,6 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
                 onOpenRecord={openRecord}
               />
             </>
-          )}
-
-          {/* the floating Team Chat bubble (like Zoho's Cliq Mini) — on every screen except Team Chat itself */}
-          {mounted && showTeamChat && currentView !== 'teamchat' && (
-            <Suspense fallback={null}>
-              <TeamChatDock leads={data.leads} onOpenLead={openLead} unread={unreadTeam} onUnreadChanged={() => void fetchUnreadTeam()} />
-            </Suspense>
           )}
 
           <Toasts />

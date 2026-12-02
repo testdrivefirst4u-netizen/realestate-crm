@@ -173,30 +173,11 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
   };
 
   const desktop = (
-    <div className="fixed bottom-0 right-6 z-30 hidden items-end gap-1.5 lg:flex">
-      {/* docked conversations — each its own strip, amber when messages are waiting */}
-      {dockedPeople.map((p) => (
-        <div key={p.id} className="relative">
-          {active === p.id && (
-            <div className="absolute bottom-full right-0 mb-0 flex h-[460px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
-              <ThreadPanel compact person={p} leads={leads} onOpenLead={onOpenLead} onBack={() => setActive('')} onClose={() => closeChat(p.id)} onActivity={onActivity} />
-            </div>
-          )}
-          <div className={cx('flex w-[228px] items-center gap-2 rounded-t-xl border border-b-0 border-[#E3D9B8] py-1.5 pl-2 pr-1 shadow-[0_-4px_18px_rgba(8,30,51,0.14)]', p.unread ? 'border-[#EBD79A] bg-[#FBF0C8]' : 'border-[#D3E3F0] bg-white')}>
-            <button type="button" onClick={() => setActive((a) => (a === p.id ? '' : p.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={p.online ? `${p.name} · Online` : p.name}>
-              <PersonAvatar p={p} size="sm" />
-              {p.unread > 0 && <span className="flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-[#E5484D] px-1 text-[10px] font-bold text-white">{p.unread > 99 ? '99+' : p.unread}</span>}
-              <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-[#0B2A44]">{p.name}</span>
-            </button>
-            <button type="button" onClick={() => closeChat(p.id)} className="rounded p-1 text-[#8AA0B2] hover:bg-black/5 hover:text-[#0B2A44]" aria-label={`Close chat with ${p.name}`}><X size={14} /></button>
-          </div>
-        </div>
-      ))}
-
-      {/* the tab bar: Chats | People */}
+    <div className="absolute bottom-0 left-4 z-30 hidden items-end gap-1.5 lg:flex">
+      {/* the tab bar: Chats | People — leftmost, beside the sidebar, like Zoho's */}
       <div className="relative">
         {panel && (
-          <div className="absolute bottom-full right-0 flex h-[480px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
+          <div className="absolute bottom-full left-0 flex h-[480px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
             <div className="flex flex-none items-center gap-2 bg-[#0B2A44] px-3 py-2 text-white">
               <MessageCircle size={16} aria-hidden="true" />
               <div className="min-w-0 flex-1 leading-tight">
@@ -216,6 +197,25 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
           {tabBtn('people', 'People', Users, 0)}
         </div>
       </div>
+
+      {/* docked conversations — each its own strip to the right of the tabs, amber when messages are waiting */}
+      {dockedPeople.map((p) => (
+        <div key={p.id} className="relative">
+          {active === p.id && (
+            <div className="absolute bottom-full left-0 mb-0 flex h-[460px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
+              <ThreadPanel compact person={p} leads={leads} onOpenLead={onOpenLead} onBack={() => setActive('')} onClose={() => closeChat(p.id)} onActivity={onActivity} />
+            </div>
+          )}
+          <div className={cx('flex w-[228px] items-center gap-2 rounded-t-xl border border-b-0 py-1.5 pl-2 pr-1 shadow-[0_-4px_18px_rgba(8,30,51,0.14)]', p.unread ? 'border-[#EBD79A] bg-[#FBF0C8]' : 'border-[#D3E3F0] bg-white')}>
+            <button type="button" onClick={() => setActive((a) => (a === p.id ? '' : p.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={p.online ? `${p.name} · Online` : p.name}>
+              <PersonAvatar p={p} size="sm" />
+              {p.unread > 0 && <span className="flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-[#E5484D] px-1 text-[10px] font-bold text-white">{p.unread > 99 ? '99+' : p.unread}</span>}
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-[#0B2A44]">{p.name}</span>
+            </button>
+            <button type="button" onClick={() => closeChat(p.id)} className="rounded p-1 text-[#8AA0B2] hover:bg-black/5 hover:text-[#0B2A44]" aria-label={`Close chat with ${p.name}`}><X size={14} /></button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 
