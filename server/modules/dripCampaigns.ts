@@ -109,8 +109,12 @@ export async function saveDripCampaign(d: any, ctx: Ctx): Promise<{ id: string }
   const c = await campaignsCol();
   const now = new Date();
   if (d?.id) {
-    // any change asks for a new test; a running one is paused first, so nothing goes out half-changed
-    const r = await c.updateOne({ _id: String(d.id), status: { $in: ['draft', 'paused'] } }, { $set: { ...fields, testedAt: null, updatedAt: now } });
+    // a running one is paused first, so nothing goes out half-changed; only a change to the MESSAGES asks for a
+    // new test — renaming or rescheduling keeps it, so an unchanged save cannot loop "send a test first" forever
+    const existing = await c.findOne({ _id: String(d.id), status: { $in: ['draft', 'paused'] } });
+    if (!existing) throw bad('Pause the campaign before changing it.');
+    const stepsChanged = JSON.stringify(existing.steps) !== JSON.stringify(fields.steps);
+    const r = await c.updateOne({ _id: String(d.id), status: { $in: ['draft', 'paused'] } }, { $set: { ...fields, ...(stepsChanged ? { testedAt: null } : {}), updatedAt: now } });
     if (!r.matchedCount) throw bad('Pause the campaign before changing it.');
     await auditLog(ctx, 'Drip Campaign Changed', 'Settings', String(d.id), fields.name);
     return { id: String(d.id) };

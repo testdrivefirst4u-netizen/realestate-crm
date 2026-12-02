@@ -76,6 +76,19 @@ describe('campaign rules', () => {
     await expect(inCo(() => saveDripCampaign({ id, name: 'Changed', steps: [WA] }, ctx))).rejects.toThrow(/Pause/);
   });
 
+  it('saving without touching the steps keeps the test; changing a step asks again', async () => {
+    const { id } = await inCo(() => saveDripCampaign({ name: 'Welcome', steps: [WA] }, ctx));
+    expect((await inCo(() => testDripCampaign({ id, phone: '+91 90000 00000' }, ctx))).passed).toBe(true);
+    const saved = await inCo(async () => (await col<any>('dripCampaigns')).findOne({ _id: id }));
+    // a rename (or any save that round-trips the same steps, ids included) keeps the test valid
+    await inCo(() => saveDripCampaign({ id, name: 'Welcome renamed', steps: saved.steps }, ctx));
+    await inCo(() => setDripStatus({ id, status: 'active' }, ctx)); // no "test first" loop
+    await inCo(() => setDripStatus({ id, status: 'paused' }, ctx));
+    // a real change to a message asks for a fresh test
+    await inCo(() => saveDripCampaign({ id, name: 'Welcome renamed', steps: [{ ...saved.steps[0], template: 'other' }] }, ctx));
+    await expect(inCo(() => setDripStatus({ id, status: 'active' }, ctx))).rejects.toThrow(/test first/);
+  });
+
   it('a failed test does not count', async () => {
     const { id } = await inCo(() => saveDripCampaign({ name: 'W', steps: [WA] }, ctx));
     chatSend.mockRejectedValueOnce(new Error('No such template'));
