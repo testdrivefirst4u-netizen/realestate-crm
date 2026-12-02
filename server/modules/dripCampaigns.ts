@@ -323,6 +323,38 @@ async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean }, no
 /** A new lead joins the first active campaign that fits (new-lead campaigns, and stage campaigns whose stage the lead starts in). */
 export const enrollNewLead = (lead: any, now = new Date()): Promise<string> => tryEnroll(lead, { isNew: true }, now);
 
+/** The most leads one Start can pull in; sending is still paced by the campaign's own daily limit and hours. */
+const BACKFILL_LIMIT = 1000;
+
+/**
+ * Starting a campaign that targets stages pulls in the leads ALREADY at those stages (newest first, capped) — without
+ * this it sits at zero until the next lead happens to arrive, which reads as broken. A lead in another running
+ * campaign, or one this campaign has had before (completed or stopped), is left alone, and every stop rule
+ * (consent, STOP, replies, stage changes) is still checked per lead just before each send.
+ */
+async function enrollLeadsAtStages(c: DripCampaign, now: Date): Promise<number> {
+  if (!c.stages.length || !c.steps.length) return 0;
+  const docs = await (await col<any>(CFG.COLL.LEADS))
+    .find({ stage: { $in: c.stages } }, { projection: { phone: 1, email: 1, source: 1 } })
+    .sort({ createdAt: -1 }).limit(BACKFILL_LIMIT).toArray();
+  const e = await enrollCol();
+  let added = 0;
+  for (const d of docs) {
+    const source = String(d.source || '').trim().toLowerCase();
+    if (c.sources.length && !c.sources.some((s) => s.toLowerCase() === source)) continue;
+    const phoneLast10 = last10(d.phone);
+    if (phoneLast10.length === 10 && (await e.findOne({ phoneLast10, status: 'active' }, { projection: { _id: 1 } }))) continue;
+    try {
+      await e.insertOne({ _id: `${c._id}:${d._id}`, campaignId: c._id, leadId: String(d._id), phoneLast10, email: cleanEmail(d.email), stepIndex: 0, nextAt: new Date(now.getTime() + c.steps[0].waitMinutes * 60000), status: 'active', stopReason: '', enrolledAt: now, attempts: 0, sendingStep: '', updatedAt: now });
+      added++;
+      await addTimeline(String(d._id), 'drip_started', `Drip campaign started: ${c.name}`, '', 'System').catch(() => undefined);
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err; // 11000: this campaign already had this lead — never twice
+    }
+  }
+  return added;
+}
+
 /** A lead that has just reached `stage` joins the first active campaign targeting that stage. */
 export const enrollOnStage = (lead: any, stage: string, now = new Date()): Promise<string> => tryEnroll(lead, { stage, isNew: false }, now);
 
@@ -549,7 +581,7 @@ export async function testDripCampaign(d: any, ctx: Ctx): Promise<{ results: Arr
   return { results, passed };
 }
 
-export async function setDripStatus(d: any, ctx: Ctx): Promise<{ ok: true }> {
+export async function setDripStatus(d: any, ctx: Ctx): Promise<{ ok: true; enrolled: number }> {
   const c = await (await campaignsCol()).findOne({ _id: String(d?.id || '') });
   if (!c) throw fail('NOT_FOUND', 'Campaign not found');
   const status = String(d?.status);
@@ -566,9 +598,11 @@ export async function setDripStatus(d: any, ctx: Ctx): Promise<{ ok: true }> {
     await (await enrollCol()).updateMany({ campaignId: c._id, status: 'active' }, { $set: { status: 'stopped', stopReason: 'The campaign was archived.', nextAt: null, updatedAt: new Date() } });
   } else throw bad('Choose a status.');
   await (await campaignsCol()).updateOne({ _id: c._id }, { $set: { status: status as DripCampaign['status'], updatedAt: new Date() } });
-  await auditLog(ctx, `Drip Campaign ${status === 'active' ? 'Started' : status === 'paused' ? 'Paused' : 'Archived'}`, 'Settings', c._id, c.name);
+  // a stage campaign starts with the leads already at its stages, so it never sits at zero
+  const enrolled = status === 'active' ? await enrollLeadsAtStages(c, new Date()) : 0;
+  await auditLog(ctx, `Drip Campaign ${status === 'active' ? 'Started' : status === 'paused' ? 'Paused' : 'Archived'}`, 'Settings', c._id, enrolled ? `${c.name} · ${enrolled} leads joined` : c.name);
   if (status === 'active') dripTickSoon(); // steps already due (and first steps with no wait) go out right away
-  return { ok: true };
+  return { ok: true, enrolled };
 }
 
 /**

@@ -329,11 +329,12 @@ export const DripCampaignsView: React.FC = () => {
   useEffect(() => void load(), [load]);
 
   const setStatus = async (c: DripCampaignView, status: 'active' | 'paused' | 'archived') => {
-    const asks = { active: `Start "${c.name}"? Every new lead that fits will start getting real messages.`, paused: `Pause "${c.name}"? Nothing more goes out until you start it again.`, archived: `Archive "${c.name}"? Leads in it stop getting messages, and this can't be undone.` };
+    const asks = { active: `Start "${c.name}"? Leads already at its stage join now, and every new lead that fits will start getting real messages.`, paused: `Pause "${c.name}"? Nothing more goes out until you start it again.`, archived: `Archive "${c.name}"? Leads in it stop getting messages, and this can't be undone.` };
     if (!window.confirm(asks[status])) return;
     setBusy(c.id);
     try {
-      await api.drip.setStatus(c.id, status);
+      const r = await api.drip.setStatus(c.id, status);
+      if (status === 'active') toast('Campaign started', r.enrolled ? `${r.enrolled} leads already at its stage joined; messages go out within its hours and daily limit.` : 'New leads that fit will join as they arrive.', 'success');
       await load();
     } catch (e) {
       toast('Not changed', errText('drip.status', e), 'alert');

@@ -485,3 +485,35 @@ describe('opportunistic tick (sending without an external cron)', () => {
     expect(chatSend).not.toHaveBeenCalled();
   });
 });
+
+describe('starting a stage campaign', () => {
+  it('pulls in the leads already at that stage, and never the same lead twice across restarts', async () => {
+    const a = await newLead(); // addLead defaults the stage to New
+    await newLead();
+    const { id } = await inCo(() => saveDripCampaign({ name: 'Stage welcome', steps: [WA], stages: ['New'] }, ctx));
+    await inCo(() => testDripCampaign({ id, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    const r1 = await inCo(() => setDripStatus({ id, status: 'active' }, ctx));
+    expect(r1.enrolled).toBe(2);
+    expect(await enrollment(a)).toMatchObject({ status: 'active', stepIndex: 0 });
+
+    // pause → start again: the same leads are already in it, nothing joins twice
+    await inCo(() => setDripStatus({ id, status: 'paused' }, ctx));
+    const r2 = await inCo(() => setDripStatus({ id, status: 'active' }, ctx));
+    expect(r2.enrolled).toBe(0);
+    expect(await inCo(async () => (await col<any>('dripEnrollments')).countDocuments({}))).toBe(2);
+  });
+
+  it('respects the source filter and leaves leads at other stages alone', async () => {
+    const web = await newLead({ 'Enquiry Source': 'Website' });
+    const fb = await newLead(); // Facebook
+    const hot = await newLead(); // Facebook, but moved on already
+    await inCo(async () => (await col<any>(CFG.COLL.LEADS)).updateOne({ _id: hot }, { $set: { stage: 'Hot' } }));
+    const { id } = await inCo(() => saveDripCampaign({ name: 'FB only', steps: [WA], stages: ['New'], sources: ['Facebook'] }, ctx));
+    await inCo(() => testDripCampaign({ id, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    const r = await inCo(() => setDripStatus({ id, status: 'active' }, ctx));
+    expect(r.enrolled).toBe(1);
+    expect(await enrollment(fb)).toMatchObject({ status: 'active', campaignId: id });
+    expect(await enrollment(web)).toBeNull();
+    expect(await enrollment(hot)).toBeNull();
+  });
+});
