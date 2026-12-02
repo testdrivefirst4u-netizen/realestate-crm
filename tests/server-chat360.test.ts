@@ -355,6 +355,27 @@ describe('outbound', () => {
     await expect(send({ phone: '9876501234', templateName: 'nope' }, ctx)).rejects.toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('no approved template called “nope”') });
   });
 
+  it('resolves a template that lives only in the dashboard list (by title, using template_hash as the id)', async () => {
+    const HASH = 'b7c006bc-db72-4640-9d19-dd99f519e8fa';
+    const c = fakeChat360({
+      templates: () => new Response(JSON.stringify({ data: [{ name: 'welcome', template_id: TEMPLATE_ID }] }), { status: 200 }),
+      maketemplate: () => new Response(JSON.stringify({ data: [{ title: 'drip_one', template_hash: HASH, approval_status: '1', template_code: 'en' }] }), { status: 200 }),
+    });
+    const { message } = await send({ phone: '9876501234', templateName: 'drip_one', params: ['name=Asha'] }, ctx);
+    expect(c.to('/service/template/data').length).toBeGreaterThan(0); // tried the service list first
+    expect(c.calls.filter((x) => x.url.includes('/api/whatsappbot/maketemplate')).length).toBeGreaterThan(0); // then the dashboard list
+    expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.template_id).toBe(HASH);
+    expect(message).toMatchObject({ messageType: 'template' });
+  });
+
+  it('does not use a dashboard template that is not approved', async () => {
+    fakeChat360({
+      templates: () => new Response(JSON.stringify({ data: [] }), { status: 200 }),
+      maketemplate: () => new Response(JSON.stringify({ data: [{ title: 'drip_two', template_hash: 'bd128027-5db0-4dcc-899a-63b11668b774', approval_status: '4' }] }), { status: 200 }),
+    });
+    await expect(send({ phone: '9876501234', templateName: 'drip_two' }, ctx)).rejects.toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('no approved template called “drip_two”') });
+  });
+
   it('lists approved template names from the Chat360 dashboard list (title + approval_status), leaving out not-applied and deleted', async () => {
     // the real Chat360 maketemplate shape: title = name, approval_status "1" approved / "4" not applied
     fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [

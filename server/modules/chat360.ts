@@ -133,14 +133,40 @@ function findTemplateId(node: unknown, name: string, depth = 0): string {
     return '';
   }
   const o = node as Record<string, unknown>;
-  const named = ['name', 'template_name', 'element_name'].some((k) => typeof o[k] === 'string' && (o[k] as string).toLowerCase() === name.toLowerCase());
+  // match the same name fields the listing shows (the dashboard list uses `title` / `template_elementname`)
+  const named = ['title', 'template_elementname', 'name', 'template_name', 'element_name'].some((k) => typeof o[k] === 'string' && (o[k] as string).toLowerCase() === name.toLowerCase());
   if (named) {
-    const id = ['template_id', 'id', 'uuid'].map((k) => str(o[k])).find((v) => UUID_RE.test(v));
+    // the send takes a UUID; the dashboard list carries it as `template_hash`, the service list as `template_id`
+    const id = ['template_id', 'id', 'uuid', 'template_hash'].map((k) => str(o[k])).find((v) => UUID_RE.test(v));
     if (id) return id;
   }
   for (const v of Object.values(o)) {
     const id = findTemplateId(v, name, depth + 1);
     if (id) return id;
+  }
+  return '';
+}
+
+/**
+ * Resolve a template id from the dashboard Templates list (/api/whatsappbot/maketemplate — what the Templates screen
+ * shows). A template created and approved in Chat360 lives here by `title`, with the UUID in `template_hash`, even when
+ * the service list leaves it out. Needs the signed-in login; returns '' when it can't resolve (the caller then errors).
+ */
+async function dashboardTemplateId(cfg: ChatCfg, name: string): Promise<string> {
+  if (!cfg.loginEmail || !cfg.loginPassword) return '';
+  try {
+    const path = '/api/whatsappbot/maketemplate?page=1&gap=200&title=&sort_order=&template_code=&fetch_success_count=false&fetch_failed_count=false';
+    const res = await fetchWithTimeout(joinUrl(cfg.baseUrl, path), { method: 'GET', headers: bearerHeaders(await accessToken(cfg)) });
+    if (!res.ok) return '';
+    const data = ((safeJsonParse<any>(await res.text(), null) || {}).data) as any[];
+    for (const t of Array.isArray(data) ? data : []) {
+      const tn = str(t?.title || t?.template_elementname);
+      if (tn.toLowerCase() !== name.toLowerCase() || t?.delete_flag || !isApprovedStatus(str(t?.approval_status ?? t?.status))) continue;
+      const id = [t?.template_hash, t?.template_id, t?.id, t?.uuid].map((v) => str(v)).find((v) => UUID_RE.test(v));
+      if (id) return id;
+    }
+  } catch {
+    /* fall through: the caller reports it could not find the template */
   }
   return '';
 }
@@ -161,11 +187,14 @@ async function templateIdFor(cfg: ChatCfg, nameOrId: string): Promise<string> {
     if (e instanceof ApiError) throw e;
     throw upstream('Could not reach Chat360 to look up the template: ' + (e?.name === 'AbortError' ? 'timed out' : e?.message || e));
   }
-  if (res.status === 401 || res.status === 403) {
-    throw fail('NOT_CONFIGURED', `Chat360 would not list your templates (HTTP ${res.status}). Paste the template ID instead (Chat360 → Campaigns → Templates), or check the API key.`);
+  // the service list first; then the dashboard Templates list, where templates made in Chat360 live by title
+  let id = res.ok ? findTemplateId(safeJsonParse<any>(await res.text(), null), nameOrId) : '';
+  if (!id) id = await dashboardTemplateId(cfg, nameOrId);
+  if (!id) {
+    if (!res.ok && (res.status === 401 || res.status === 403))
+      throw fail('NOT_CONFIGURED', `Chat360 would not list your templates (HTTP ${res.status}). Paste the template ID instead (Chat360 → Campaigns → Templates), or check the API key.`);
+    throw fail('VALIDATION', `Chat360 has no approved template called “${nameOrId}”. Check the name, or paste the template ID from Chat360 → Campaigns → Templates.`);
   }
-  const id = findTemplateId(safeJsonParse<any>(await res.text(), null), nameOrId);
-  if (!id) throw fail('VALIDATION', `Chat360 has no approved template called “${nameOrId}”. Check the name, or paste the template ID from Chat360 → Campaigns → Templates.`);
   templateIdCache.set(key, { id, at: Date.now() });
   return id;
 }
