@@ -48,9 +48,9 @@ async function chatCfg() {
   return {
     /** Chat360 dashboard → Settings → API Key: sent as `Authorization: Api-Key <key>` (template messages). */
     apiKey: await getSecret('CHAT360_API_KEY'),
-    baseUrl: orDefault(s.chat360BaseUrl, D.chat360BaseUrl).replace(/\/+$/, ''),
-    sendPath: orDefault(s.chat360SendPath, D.chat360SendPath),
-    templatePath: orDefault(s.chat360TemplatePath, D.chat360TemplatePath),
+    baseUrl: orDefault(s.chat360BaseUrl, D.chat360BaseUrl).trim().replace(/\/+$/, ''),
+    sendPath: orDefault(s.chat360SendPath, D.chat360SendPath).trim(),
+    templatePath: orDefault(s.chat360TemplatePath, D.chat360TemplatePath).trim(),
     /** The company's WhatsApp number in Chat360 (country code + number, digits only). */
     businessNumber: s.chat360BusinessNumber ? e164(s.chat360BusinessNumber) : '',
     /** A Chat360 login: typed replies need a short-lived access token, which only a login gives. */
@@ -63,11 +63,15 @@ async function chatCfg() {
 }
 type ChatCfg = Awaited<ReturnType<typeof chatCfg>>;
 
-/** Join base URL and a configured path, refusing anything that would leave the base host. */
+/** Join base URL and a configured path, refusing anything that would leave the base host. Tolerant of a trailing
+ *  slash or stray whitespace in a saved setting: `…/task/` or a leading space 404s on Chat360, so both are cleaned. */
 function joinUrl(base: string, path: string) {
-  const p = String(path || '');
+  const b = String(base || '').trim().replace(/\/+$/, '');
+  let p = String(path || '').trim();
   if (/^[a-z]+:\/\//i.test(p) || p.startsWith('//')) throw fail('VALIDATION', 'Chat360 endpoint paths must be relative (e.g. /service/v1/task)');
-  return base + (p.startsWith('/') ? p : '/' + p);
+  if (!p.startsWith('/')) p = '/' + p;
+  p = p.replace(/\/+(\?|$)/, '$1'); // drop a trailing slash before the query or end — that is what 404s
+  return b + p;
 }
 
 const apiKeyHeaders = (cfg: ChatCfg): Record<string, string> => ({ 'Content-Type': 'application/json', Authorization: `Api-Key ${cfg.apiKey}` });

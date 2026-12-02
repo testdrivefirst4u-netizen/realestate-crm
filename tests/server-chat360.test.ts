@@ -368,6 +368,15 @@ describe('outbound', () => {
     expect(message).toMatchObject({ messageType: 'template' });
   });
 
+  it('builds a clean template URL even when the saved base URL / path has a trailing slash or stray space', async () => {
+    await settingSet('chat360BaseUrl', ' https://app.chat360.io/ ', 'test'); // trailing slash + spaces
+    await settingSet('chat360TemplatePath', '/service/v1/task/ ', 'test'); // trailing slash + space
+    const c = fakeChat360();
+    await send({ phone: '9876501234', templateName: 'welcome' }, ctx);
+    const [task] = c.to('/service/v1/task');
+    expect(task.url).toBe('https://app.chat360.io/service/v1/task'); // no //, no trailing slash, no space
+  });
+
   it('explains a 404 / HTML page from the template endpoint instead of dumping the page', async () => {
     fakeChat360({ task: () => new Response('<!doctype html><html><head><title>Not Found</title></head><body><h1>Not Found</h1></body></html>', { status: 404 }) });
     await expect(send({ phone: '9876501234', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ code: 'NOT_CONFIGURED', message: expect.stringContaining('template-send endpoint was not found') });
