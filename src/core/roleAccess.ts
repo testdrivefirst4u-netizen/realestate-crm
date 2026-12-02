@@ -1,7 +1,9 @@
 /**
  * What a company's Admin can choose for each role (Settings › Roles & access). A fixed list, so nothing outside it can ever be
- * given: settings, keys, connected accounts and managing users are not on it, and Admins themselves are never limited, so a
- * company cannot lock itself out. Shared by the server (which enforces it) and the browser (which hides what is off).
+ * given: settings, keys, connected accounts and admin-level user management are not on it, and Admins themselves are never
+ * limited, so a company cannot lock itself out. (Agent-level team management — add and manage agents — IS a switch, so a
+ * Manager can be stopped from creating or changing the team.) Shared by the server (which enforces it) and the browser
+ * (which hides what is off).
  */
 import type { Permission } from './rbac';
 
@@ -51,6 +53,7 @@ export const ACCESS_ITEMS: AccessItem[] = [
   { id: 'marketing.bots', group: 'Marketing', label: 'WhatsApp Chatbots', perms: ['marketing.bots'], writes: true, note: 'Can start bots that answer real customers.' },
   { id: 'marketing.campaigns', group: 'Marketing', label: 'WhatsApp Campaigns', perms: ['marketing.campaigns'], writes: true, note: 'Can message many customers at once, which costs credits, and manage templates.' },
   { id: 'marketing.other', group: 'Marketing', label: 'Competitor Ads, review replies and page checks', perms: ['marketing.manage'], writes: true, was: 'marketing', note: 'Adds competitors, replies to Google reviews in public, and runs Search Console page checks.' },
+  { id: 'team.agents', group: 'Team', label: 'Add and manage agents', perms: ['users.manageAgents'], writes: true, note: 'Create agent accounts, change or deactivate them, reset their passwords, set targets and see the team list. Off: none of that — the team screen is closed to them. Admins always can.' },
   { id: 'tasks', group: 'Work', label: 'Tasks', perms: ['tasks.manage'], writes: true },
   { id: 'ai', group: 'Work', label: 'AI assistant', perms: ['ai.use', 'ai.actions'], writes: true },
   { id: 'screen.mis', group: 'Screens', label: 'Sales MIS', perms: [], screen: 'mis' },
@@ -67,7 +70,7 @@ export const ACCESS_ITEMS: AccessItem[] = [
 
 /** What a role can have before anything is chosen. Kept with the list: both sides must start from the same answer. */
 const STARTS: Record<ConfigurableRole, string[]> = {
-  Manager: ['leads.all', 'leads.create', 'leads.edit', 'leads.import', 'leads.export', 'leads.phones', 'reports.view', 'reports.export', 'reports.credits', 'audit.view', 'inventory.view', 'inventory.edit', 'inventory.customers', 'inventory.approve', 'chat.view', 'chat.send', 'calls.view', 'calls.log', 'marketing.posts', 'marketing.ads', 'marketing.drip', 'marketing.bots', 'marketing.campaigns', 'marketing.other', 'tasks', 'ai'],
+  Manager: ['leads.all', 'leads.create', 'leads.edit', 'leads.import', 'leads.export', 'leads.phones', 'reports.view', 'reports.export', 'reports.credits', 'audit.view', 'inventory.view', 'inventory.edit', 'inventory.customers', 'inventory.approve', 'chat.view', 'chat.send', 'calls.view', 'calls.log', 'marketing.posts', 'marketing.ads', 'marketing.drip', 'marketing.bots', 'marketing.campaigns', 'marketing.other', 'team.agents', 'tasks', 'ai'],
   RM: ['leads.create', 'leads.edit', 'leads.export', 'leads.phones', 'reports.view', 'inventory.view', 'chat.view', 'chat.send', 'calls.view', 'calls.log', 'tasks', 'ai'],
   Viewer: ['leads.all', 'leads.phones', 'reports.view', 'audit.view', 'inventory.view', 'inventory.customers', 'chat.view', 'calls.view'],
 };

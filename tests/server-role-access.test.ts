@@ -50,9 +50,23 @@ describe('the list', () => {
     expect(accessFor('Admin', { Manager: { marketing: false } })).toBeNull();
   });
 
-  it('never offers settings, keys, connected accounts or managing users', () => {
+  it('never offers settings, keys, connected accounts or admin-level user management', () => {
     const offered = ACCESS_ITEMS.flatMap((i) => i.perms as string[]);
-    for (const p of offered) expect(p).not.toMatch(/^(settings|secrets|developer|users|integrations)\b/);
+    for (const p of offered) {
+      if (p === 'users.manageAgents') continue; // the one deliberate exception: add/manage agents is a switch
+      expect(p).not.toMatch(/^(settings|secrets|developer|users|integrations)\b/);
+    }
+    expect(offered).not.toContain('users.manage'); // Admin-level user management can never be given out
+  });
+
+  it('a Manager can be stopped from creating or changing the team', () => {
+    // on by default (today's behaviour), so nothing changes until an Admin switches it off
+    expect(accessFor('Manager', {})).toBeNull();
+    const limited = accessFor('Manager', { Manager: { 'team.agents': false } })!;
+    expect(limited.deny).toContain('users.manageAgents');
+    expect(accessSays(limited, 'users.manageAgents')).toBe(false);
+    // and a View only user can never be handed it
+    expect(itemOffered('Viewer', ACCESS_ITEMS.find((i) => i.id === 'team.agents')!)).toBe(false);
   });
 
   it('a View only user can never be given anything that changes data', () => {
