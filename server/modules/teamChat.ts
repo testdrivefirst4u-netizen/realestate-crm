@@ -10,14 +10,16 @@
  * No events or audit entries are written for message content — private chats stay out of the company-wide feeds;
  * a realtime nudge (no content) tells open tabs to re-poll.
  */
+import { after } from 'next/server';
 import type { ActionMap } from '../core/actions';
 import { photoValue, type Ctx } from '../core/auth';
 import { CFG } from '../core/config';
 import { col } from '../core/db';
 import { fail } from '../core/errors';
 import { publishRealtime } from '../core/realtime';
-import { tenantKey } from '../core/tenant';
+import { currentTenant, runWithTenant, tenantKey } from '../core/tenant';
 import { shortId, str, truncate } from '../core/utils';
+import { sendPush } from './push';
 
 const MAX_TEXT = 2000;
 const THREAD_LIMIT = 200;
@@ -157,6 +159,12 @@ export async function teamChatSend(d: { to?: string; text?: string; leadId?: str
   const doc: TeamMsgDoc = { _id: shortId('TM'), pair: pairOf(me, to), from: me, to, text, ...(leadId ? { leadId } : {}), at: new Date(), readAt: null };
   await (await msgs()).insertOne(doc);
   void publishRealtime('team_chat', 'TeamChat', doc.pair).catch(() => undefined);
+  // a phone/desktop notification for the receiver, like WhatsApp's — after the response, so the sender never waits.
+  // One notification per conversation (tag): a newer message replaces the last, not a pile.
+  const t = currentTenant();
+  const payload = { title: str(ctx.user?.name) || 'Team Chat', body: text || 'Shared a lead with you', url: '/teamchat', tag: `teamchat-${doc.pair}` };
+  const notify = () => (t ? runWithTenant(t, () => sendPush([to], payload)) : sendPush([to], payload)).catch(() => undefined);
+  try { after(notify); } catch { void notify(); }
   return { message: serialize(doc, me) };
 }
 

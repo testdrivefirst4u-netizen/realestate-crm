@@ -17,6 +17,7 @@ import { formatRelative } from '../../core/dates';
 import { roleLabel } from '../../core/rbac';
 import { viewHref } from '../../core/views';
 import type { Lead } from '../../types/crm';
+import { toast } from '../../core/notifications';
 import { InlineNotice, LoadingState, cx } from '../../components/ui';
 import { PersonAvatar, ThreadPanel } from './TeamChatView';
 
@@ -55,9 +56,30 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
     try { localStorage.setItem(DOCKED_KEY, JSON.stringify(docked)); } catch { /* storage blocked */ }
   }, [docked]);
 
+  // the last unread count seen per person, so a rise means a message just landed: ding, toast, and dock its strip
+  const seenRef = useRef<Map<string, number> | null>(null);
+  const dingRef = useRef<HTMLAudioElement | null>(null);
+  const ding = () => { try { if (!dingRef.current) { dingRef.current = new Audio('/mixkit-doorbell-single-press-333.wav'); dingRef.current.volume = 0.5; } dingRef.current.currentTime = 0; void dingRef.current.play().catch(() => undefined); } catch { /* ignore */ } };
+
   const load = async () => {
-    try { setPeople(await api.teamChat.people()); setErr(''); }
-    catch { setErr('Could not load your team — check your connection.'); }
+    try {
+      const rows = await api.teamChat.people();
+      setPeople(rows);
+      setErr('');
+      const seen = seenRef.current;
+      seenRef.current = new Map(rows.map((r) => [r.id, r.unread]));
+      if (!seen) return; // first look after opening the CRM: nothing "just" arrived
+      // the open conversation dings for itself (and reading it keeps its unread at zero)
+      const arrived = rows.filter((p) => p.unread > (seen.get(p.id) ?? 0) && p.id !== active && p.id !== mSel);
+      if (arrived.length) {
+        ding();
+        toast(arrived[0].name, arrived[0].lastText || 'New message', 'info');
+        setDocked((d) => {
+          const add = arrived.map((p) => p.id).filter((id) => !d.includes(id));
+          return add.length ? [...d, ...add].slice(-MAX_DOCKED) : d;
+        });
+      }
+    } catch { setErr('Could not load your team — check your connection.'); }
   };
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -67,7 +89,7 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
     let on = true;
     const loop = () => { if (on) void loadRef.current(); };
     loop();
-    const t = setInterval(loop, needPeople ? 15000 : 90000);
+    const t = setInterval(loop, needPeople ? 15000 : 30000);
     const off = onLive((c) => { if (!c.recordType || c.recordType === 'TeamChat') loop(); });
     return () => { on = false; clearInterval(t); off(); };
   }, [needPeople]);

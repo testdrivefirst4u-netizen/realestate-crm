@@ -77,7 +77,7 @@ export const ThreadPanel: React.FC<{
   useEffect(() => {
     inRef.current = -1; setMsgs(null); setText(''); setAttach(null); setPicking(false);
     let on = true; let t: ReturnType<typeof setTimeout>;
-    const loop = async () => { if (!on) return; await load(); if (on) t = setTimeout(loop, 5000); };
+    const loop = async () => { if (!on) return; await load(); if (on) t = setTimeout(loop, 3000); };
     void loop();
     return () => { on = false; clearTimeout(t); };
   }, [person.id]); // eslint-disable-line react-hooks/exhaustive-deps
