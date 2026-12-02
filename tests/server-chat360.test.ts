@@ -398,6 +398,12 @@ describe('outbound', () => {
     await expect(send({ phone: '917416561155', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ message: expect.stringContaining('template parameter count does not match') });
   });
 
+  it('template param names may contain spaces (Chat360 named params like "Customer Name")', async () => {
+    const c = fakeChat360();
+    await send({ phone: '9876501234', templateName: 'welcome', params: ['link=https://x/img.jpg', 'Customer Name=Ramesh', 'Advisor Name=Priya'] }, ctx);
+    expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.param_data).toEqual({ link: 'https://x/img.jpg', 'Customer Name': 'Ramesh', 'Advisor Name': 'Priya' });
+  });
+
   it('unpacks an object failed_reason instead of showing [object Object]', async () => {
     fakeChat360({ task: () => new Response(JSON.stringify({
       msg: 'message not sent',

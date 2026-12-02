@@ -357,8 +357,9 @@ export async function chat360Balance(): Promise<{ credit: number; currency: stri
 export function templateParamData(params: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   params.forEach((p, i) => {
-    const m = /^\s*([A-Za-z_][A-Za-z0-9_]{0,63})\s*=(.*)$/s.exec(p);
-    if (m) out[m[1]] = m[2].trim();
+    // a Chat360 param name may contain spaces (e.g. "Customer Name=Ramesh"); anything without a name is positional
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_ ]{0,63})=(.*)$/s.exec(p);
+    if (m) out[m[1].trim()] = m[2].trim();
     else out[String(i + 1)] = p;
   });
   return out;

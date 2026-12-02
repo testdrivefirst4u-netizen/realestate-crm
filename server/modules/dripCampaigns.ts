@@ -256,17 +256,21 @@ function varsOf(lead: any): Record<string, string> {
 
 async function sendWhatsapp(phone: string, step: DripStep, vars: Record<string, string>, leadId?: string): Promise<string> {
   const { send } = await import('./chat360');
+  const { isConnected } = await import('./whatsappDirect');
   const params = step.params.map((p) => fillVars(p, vars));
-  // a media-header template carries its header image/document/video as `link` (Chat360)
-  if (step.attachments?.[0]) {
+  const headerFileId = step.attachments?.[0] || '';
+  // The header image travels differently per channel: WhatsApp Direct takes headerFileId (send() routes to it when
+  // connected), Chat360's task API takes a `link` param. Only add link= on the Chat360 path, or it becomes a stray
+  // body parameter on Direct and Meta rejects the send.
+  if (headerFileId && !(await isConnected())) {
     try {
       const { publicMediaUrl } = await import('./socialPosts');
-      params.unshift(`link=${publicMediaUrl(step.attachments[0])}`);
+      params.unshift(`link=${publicMediaUrl(headerFileId)}`);
     } catch {
       /* no media link available */
     }
   }
-  const r = await send({ phone, leadId, templateName: step.template, params }, SYSTEM_CTX);
+  const r = await send({ phone, leadId, templateName: step.template, params, ...(headerFileId ? { headerFileId } : {}) }, SYSTEM_CTX);
   return str((r as any)?.message?.id); // the WhatsApp message id, so delivery/read receipts can update this step's log
 }
 
