@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {
   LayoutDashboard, Users, CheckSquare, Building2, Settings, ChevronLeft, ChevronRight, LogOut, X,
   ChartColumn, TrendingUp, FileChartColumn, SquareKanban, CalendarClock, ChartPie, PhoneCall, LayoutTemplate, FolderOpen, ShieldCheck,
-  Inbox, Send, Megaphone, Globe2, SearchCheck, Binoculars, Store, Droplets, Wallet, Bot, Rocket, MessagesSquare, MessageCircle, Handshake, Gauge, ClipboardList, type LucideIcon,
+  Inbox, Send, Megaphone, Globe2, SearchCheck, Binoculars, Store, Droplets, Wallet, Bot, Rocket, MessagesSquare, Handshake, Gauge, ClipboardList, type LucideIcon,
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { SyncState, UserAccount } from '../types/crm';
@@ -24,8 +24,6 @@ export interface SidebarCounts {
   unreadChats?: number;
   /** Unanswered social inbox conversations. */
   unreadSocial?: number;
-  /** Unread Team Chat messages from colleagues. */
-  unreadTeam?: number;
 }
 
 interface SidebarProps {
@@ -69,7 +67,6 @@ function buildGroups(counts: SidebarCounts, direct = false): Group[] {
     { id: 'messages', label: 'Messages', items: [
       { id: 'chat360', label: direct ? 'WhatsApp' : 'WhatsApp (Chat360)', icon: WhatsAppIcon, count: counts.unreadChats, urgent: true }, { id: 'calls', label: 'Call History', icon: PhoneCall },
       { id: 'inbox', label: 'Social Inbox', icon: Inbox, count: counts.unreadSocial, urgent: true },
-      { id: 'teamchat', label: 'Team Chat', icon: MessageCircle, count: counts.unreadTeam, urgent: true },
     ] },
     { id: 'marketing', label: 'Marketing', items: [
       { id: 'dripcampaigns', label: 'Drip Campaigns', icon: Droplets }, { id: 'whatsappcampaigns', label: 'WhatsApp Campaigns', icon: Rocket }, { id: 'whatsappcredits', label: 'WhatsApp Credits', icon: Wallet }, { id: 'chatbots', label: 'Chatbots', icon: Bot }, { id: 'botanalytics', label: 'Bot Analytics', icon: Gauge }, { id: 'webchat', label: 'Live Chat', icon: MessagesSquare }, { id: 'posts', label: 'Post Scheduler', icon: Send }, { id: 'ads', label: 'Ads Manager', icon: Megaphone }, { id: 'competitors', label: 'Competitor Ads', icon: Binoculars }, { id: 'businessprofile', label: 'Business Profile', icon: Store },
