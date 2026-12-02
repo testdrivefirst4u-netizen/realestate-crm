@@ -368,6 +368,14 @@ describe('outbound', () => {
     expect(message).toMatchObject({ messageType: 'template' });
   });
 
+  it('ignores a wrong saved template path (not the task API) and uses /service/v1/task', async () => {
+    await settingSet('chat360TemplatePath', '/api/whatsapp/whatsapp-template-messages', 'test'); // a stale/wrong value that 404s
+    const c = fakeChat360();
+    await send({ phone: '9876501234', templateName: 'welcome' }, ctx);
+    const [task] = c.to('/service/v1/task');
+    expect(task.url).toBe('https://app.chat360.io/service/v1/task');
+  });
+
   it('builds a clean template URL even when the saved base URL / path has a trailing slash or stray space', async () => {
     await settingSet('chat360BaseUrl', ' https://app.chat360.io/ ', 'test'); // trailing slash + spaces
     await settingSet('chat360TemplatePath', '/service/v1/task/ ', 'test'); // trailing slash + space

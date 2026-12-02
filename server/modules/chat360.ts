@@ -42,6 +42,16 @@ const orDefault = (v: string | undefined, d: string) => (v && !LEGACY_DEFAULTS.h
 const LOGIN_PATH = '/api/auth/login';
 const TEMPLATE_LIST_PATH = '/service/template/data';
 
+/**
+ * The template send is built for Chat360's task API, so only a `/service/.../task` path can work. A saved value that is
+ * anything else (a stale or mistaken setting, e.g. `/api/whatsapp/whatsapp-template-messages`) only ever 404s, so it is
+ * ignored in favour of the correct default. A deliberate task path (incl. `/service/v1/mmlite/task`) is kept.
+ */
+const taskPath = (saved: string, def: string): string => {
+  const p = String(saved || '').trim();
+  return /^\/service\/.*task\/?$/.test(p) ? p : def;
+};
+
 async function chatCfg() {
   const s = await settingsAll();
   const D = CFG.SETTING_DEFAULTS;
@@ -50,7 +60,7 @@ async function chatCfg() {
     apiKey: await getSecret('CHAT360_API_KEY'),
     baseUrl: orDefault(s.chat360BaseUrl, D.chat360BaseUrl).trim().replace(/\/+$/, ''),
     sendPath: orDefault(s.chat360SendPath, D.chat360SendPath).trim(),
-    templatePath: orDefault(s.chat360TemplatePath, D.chat360TemplatePath).trim(),
+    templatePath: taskPath(orDefault(s.chat360TemplatePath, D.chat360TemplatePath), D.chat360TemplatePath),
     /** The company's WhatsApp number in Chat360 (country code + number, digits only). */
     businessNumber: s.chat360BusinessNumber ? e164(s.chat360BusinessNumber) : '',
     /** A Chat360 login: typed replies need a short-lived access token, which only a login gives. */
