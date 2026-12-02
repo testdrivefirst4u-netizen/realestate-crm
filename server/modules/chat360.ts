@@ -391,9 +391,12 @@ function taskSendError(parsed: any): string {
         const o = v as Record<string, unknown>;
         const failed = /fail/i.test(str(o['sent status'] ?? o['sent_status'] ?? o.status)) || o['delivered status'] === false || str(o.message_id).toLowerCase() === 'null';
         if (!failed) continue;
-        const why = str(o.msg ?? o.message ?? o.error ?? o.reason ?? o.error_message ?? o.failure_reason);
-        if (why) return top && top.toLowerCase() !== why.toLowerCase() ? `${top} — ${why}` : why;
-        return top;
+        let why = str(o.msg ?? o.message ?? o.error ?? o.reason ?? o.error_message ?? o.failure_reason ?? o.errors);
+        if (!why) {
+          // no named reason field — surface whatever extra fields the result carries, so the cause is still visible
+          why = Object.entries(o).filter(([k, val]) => !/^(sent[ _]?status|delivered[ _]?status|message_id)$/i.test(k) && str(val)).map(([k, val]) => `${k}: ${str(val)}`).join(', ');
+        }
+        return why ? (top && top.toLowerCase() !== why.toLowerCase() ? `${top} — ${why}` : why) : top;
       }
     }
   }
@@ -1443,7 +1446,10 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
     throw upstream(e?.name === 'AbortError' ? 'Chat360 did not respond within 20 seconds. Please try again.' : 'Could not reach Chat360: ' + (e?.message || e));
   }
   const parsed = safeJsonParse<any>(bodyText, {}) || {};
-  const rejected = code < 200 || code >= 300 ? truncate(taskSendError(parsed) || str(parsed.detail || parsed.message || parsed.error || bodyText), 300) : bodyError(parsed);
+  const reason = code < 200 || code >= 300 ? (taskSendError(parsed) || str(parsed.detail || parsed.message || parsed.error || bodyText)) : bodyError(parsed);
+  // Chat360's bare "message not sent" hides the real cause — attach the raw JSON response so it is visible
+  const vague = !!reason && /^message not sent\.?$/i.test(String(reason).trim()) && !/^\s*<(?:!doctype|html)/i.test(bodyText);
+  const rejected = truncate(vague ? `${reason} · ${bodyText}` : reason, 500);
   if (rejected) {
     await logError('chat360.send', 'UPSTREAM_' + code, truncate(bodyText, 500), '', ctx.user?.email || '', { url });
     if (isTemplate && (code === 401 || code === 403)) throw fail('NOT_CONFIGURED', `Chat360 did not accept the API key (HTTP ${code}). Copy it again from Chat360 → Settings → API Key.`);
