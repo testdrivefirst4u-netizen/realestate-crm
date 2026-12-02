@@ -28,7 +28,7 @@ import { getTenantById, PCOLL } from '../platform/registry';
 import { notifyAdmins } from './adminAlerts';
 import { WHATSAPP_FILE_CATEGORY, WHATSAPP_FILE_KINDS, isPlaceholderName, record, upsertContact, withPhoneLock } from './chat360';
 import { addLead, findLeadByPhone, getLead, updateLead, type UiLead } from './leads';
-import { creditsOn, holdForSend, keepLateStatus, normalizeCategory, releaseMessage, releaseUnits, settleMessage, takeLateStatuses, type Category } from './whatsappCredits';
+import { CARD_UNCAPPED, creditsOn, holdForSend, keepLateStatus, normalizeCategory, onPlatformCard, releaseMessage, releaseUnits, settleMessage, takeLateStatuses, type Category } from './whatsappCredits';
 import { deleteFile, saveFile, statFile } from './storage';
 
 const L = CFG.LEAD;
@@ -607,6 +607,8 @@ export async function sendDirect(d: any, ctx: Ctx): Promise<{ message: any }> {
     body.text = { body: text, preview_url: false };
   }
 
+  // on the platform's card, credits MUST cap the spend: never let a send reach Meta uncapped on BroaddCast's card
+  if (onPlatformCard() && !creditsOn()) throw fail('NOT_CONFIGURED', CARD_UNCAPPED);
   // credits are checked last, once nothing else can refuse it: a company without them is not touched
   const hold = creditsOn() ? await holdForSend(expected, phone) : null;
   let parsed: any;

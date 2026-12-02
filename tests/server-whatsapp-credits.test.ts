@@ -10,7 +10,7 @@ import { getTenantById, invalidateTenant } from '../server/platform/registry';
 import { dispatch } from '../server/router';
 import { handleMetaWebhookPost } from '../server/modules/metaQueue';
 import { connectDirect, sendDirect } from '../server/modules/whatsappDirect';
-import { NO_CREDITS, PRICING_DEFAULTS, buildStatement, creditsBalance, creditsOverview, getPricing, normalizeCategory, setPricing, sweepCredits, toRupees, toUnits } from '../server/modules/whatsappCredits';
+import { CARD_UNCAPPED, NO_CREDITS, PRICING_DEFAULTS, buildStatement, creditsBalance, creditsOverview, getPricing, normalizeCategory, setPricing, sweepCredits, toRupees, toUnits } from '../server/modules/whatsappCredits';
 import { addWhatsappCredits, cleanPricing, saveWhatsappPricing, whatsappCreditsOverview } from '../server/platform/whatsappCredits';
 
 const SECRET = 'app-secret';
@@ -77,6 +77,33 @@ beforeEach(async () => {
   await inCo(() => connectDirect({ phoneNumberId: NUMBER_ID, wabaId: WABA, token: 'TOKEN' }, ctx));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe('platform card (billed to BroaddCast)', () => {
+  it('blocks sending when the card is on but credits are off: nothing reaches Meta', async () => {
+    await t.company('test', { chat360: true, whatsappDirect: true, whatsappCredits: false, whatsappPlatformCard: true });
+    await expect(sendText()).rejects.toThrow(CARD_UNCAPPED);
+    await expect(sendOffer()).rejects.toThrow(CARD_UNCAPPED);
+    expect(sends).toBe(0); // the guard runs before the Meta call
+  });
+
+  it('allows sending normally once credits are on, and still holds then charges against the balance', async () => {
+    await t.company('test', { chat360: true, whatsappDirect: true, whatsappCredits: true, whatsappPlatformCard: true });
+    await add(10);
+    const id = await sendOffer();
+    expect(sends).toBe(1);
+    expect(money(await wallet())).toEqual([10, 0.96]); // held like any credits company
+    await status(id, 'delivered', PAID('marketing'));
+    expect(money(await wallet())).toEqual([9.04, 0]); // charged, hold released
+  });
+
+  it('the overview flags WhatsApp-direct companies with no credits cap, platform-card ones first', async () => {
+    await t.company('test', { chat360: true, whatsappDirect: true, whatsappCredits: false, whatsappPlatformCard: true });
+    const o = await whatsappCreditsOverview({});
+    const mine = o.risks.find((r) => r.companyId === 'CMP-test');
+    expect(mine).toBeTruthy();
+    expect(mine!.platformCard).toBe(true);
+  });
+});
 
 describe('without the switch', () => {
   it('nothing is held, refused or charged', async () => {

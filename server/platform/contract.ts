@@ -50,6 +50,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   dripCampaigns: 'Drip campaigns (WhatsApp, e-mail and RM task steps for new leads)',
   whatsappDirect: 'WhatsApp direct through Meta (test; also needs WhatsApp on)',
   whatsappCredits: 'WhatsApp credits (BroaddCast bills this company; needs WhatsApp direct)',
+  whatsappPlatformCard: 'WhatsApp billed to BroaddCast card (blocks sends unless WhatsApp credits is on — caps your card to prepaid)',
   whatsappBots: 'WhatsApp chatbots (needs WhatsApp direct)',
   whatsappCampaigns: 'WhatsApp campaigns (needs WhatsApp direct)',
 };
@@ -129,7 +130,9 @@ export interface WhatsappCreditsCompany {
   companyId: string; name: string; direct: boolean; balance: number; held: number; low: boolean; addedMonth: number; usedMonth: number; metaCostMonth: number; marginMonth: number;
   messages: number; freeMessages: number; mismatch: number; recent: Array<{ at: string; amount: number; reference: string; note: string; by: string }>;
 }
-export interface WhatsappCreditsOverview { month: string; thisMonth: string; pricing: WhatsappPricingView; companies: WhatsappCreditsCompany[]; totals: { balance: number; added: number; used: number; metaCost: number; margin: number; messages: number } }
+/** A company that can send on WhatsApp direct but has no credits cap — if its number is on BroaddCast's card, its usage lands on that card uncapped. */
+export interface WhatsappRiskCompany { companyId: string; name: string; platformCard: boolean }
+export interface WhatsappCreditsOverview { month: string; thisMonth: string; pricing: WhatsappPricingView; companies: WhatsappCreditsCompany[]; risks: WhatsappRiskCompany[]; totals: { balance: number; added: number; used: number; metaCost: number; margin: number; messages: number } }
 
 /** Billing (super admin): subscriptions and invoices kept by hand until a payment gateway is connected. */
 export interface BillingSubscription {

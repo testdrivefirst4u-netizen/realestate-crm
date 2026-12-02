@@ -65,6 +65,11 @@ export const creditsOn = () => {
   return !!(f?.whatsappCredits && f?.whatsappDirect);
 };
 
+/** Is this company's WhatsApp number billed to BroaddCast's own card? Then credits must cap it, or sends are blocked. */
+export const onPlatformCard = () => !!(currentTenant()?.features as any)?.whatsappPlatformCard;
+
+export const CARD_UNCAPPED = 'WhatsApp is billed to the platform card for this company, so WhatsApp credits must be switched on before it can send. Ask BroaddCast to enable WhatsApp credits.';
+
 async function wallet(): Promise<Wallet> {
   const c = await walletCol();
   const id = companyId();

@@ -130,6 +130,25 @@ export function WhatsappCreditsClient() {
         </span>} />
       <ErrorBox message={data.error} onRetry={data.reload} className="mb-4" />
 
+      {d && d.risks.length > 0 && (
+        <Card className="mb-5 border-[#F5C8C3] bg-[#FEF4F3] p-4">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 flex-none text-[#B42318]" aria-hidden />
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold text-[#7A271A]">WhatsApp direct is on without a credits cap ({d.risks.length})</div>
+              <p className="mt-0.5 text-[13px] text-[#7A271A]">These companies can send on WhatsApp direct but have no credit wallet. If the number is on BroaddCast's own card, that usage lands on your card uncapped. Turn on <b>WhatsApp credits</b> for any company billed to your card (Companies › the company › features). A company marked <b>platform card</b> is already blocked from sending until you do.</p>
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {d.risks.map((r) => (
+                  <li key={r.companyId} className={cx('rounded-full border px-2.5 py-1 text-[12px] font-medium', r.platformCard ? 'border-[#B42318] bg-white text-[#B42318]' : 'border-[#F5C8C3] bg-white text-[#7A271A]')}>
+                    {r.name}{r.platformCard && ' · platform card (blocked)'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {(d ? tiles : [0, 1, 2, 3, 4].map(() => null)).map((t, i) => (
           <Card key={i} className="p-4">

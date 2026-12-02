@@ -86,6 +86,7 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   dripCampaigns: false,
   whatsappDirect: false,
   whatsappCredits: false,
+  whatsappPlatformCard: false,
   whatsappBots: false,
   whatsappCampaigns: false,
 };

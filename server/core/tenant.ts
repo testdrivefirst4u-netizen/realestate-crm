@@ -59,6 +59,8 @@ export interface TenantFeatures {
   whatsappDirect: boolean;
   /** BroaddCast bills this company's WhatsApp messages from credits Super Admin adds. */
   whatsappCredits: boolean;
+  /** This company's WhatsApp number is billed to BroaddCast's own Meta card, so credits must cap it: sends are blocked unless whatsappCredits is on. */
+  whatsappPlatformCard: boolean;
   /** Chatbots built by the company, on a direct WhatsApp connection. */
   whatsappBots: boolean;
   /** Templates sent to many people, on a direct WhatsApp connection. */
