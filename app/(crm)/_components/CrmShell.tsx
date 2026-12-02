@@ -45,6 +45,7 @@ import { searchLeads } from '@/src/core/analytics';
 import type { SearchGroup, SearchHit } from '@/src/core/globalSearch';
 
 const CopilotDrawer = lazy(() => import('@/src/modules/ai/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer })));
+const TeamChatDock = lazy(() => import('@/src/modules/teamchat/TeamChatDock').then((m) => ({ default: m.TeamChatDock })));
 const LibraryModal = lazy(() => import('@/src/components/LibraryModal').then((m) => ({ default: m.LibraryModal })));
 const CsvImportExportModal = lazy(() => import('@/src/components/CsvImportExportModal').then((m) => ({ default: m.CsvImportExportModal })));
 
@@ -222,18 +223,17 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
     const t = setInterval(() => void fetchUnread(), 90000);
     return () => { live = false; clearInterval(t); };
   }, [showChats]);
-  // unread Team Chat messages from colleagues → the badge on the Team Chat nav entry
+  // unread Team Chat messages from colleagues → the badge on the Team Chat nav entry and the floating bubble
   const showTeamChat = viewAllowed('teamchat', serverSettings, engine.can);
   const [unreadTeam, setUnreadTeam] = useState(0);
+  const fetchUnreadTeam = useCallback(() => api.teamChat.unread().then((r) => setUnreadTeam(r.unread)).catch(() => undefined), []);
   useEffect(() => {
     if (!showTeamChat) { setUnreadTeam(0); return; }
-    let live = true;
-    const fetchUnread = () => api.teamChat.unread().then((r) => { if (live) setUnreadTeam(r.unread); }).catch(() => undefined);
-    void fetchUnread();
-    const t = setInterval(() => void fetchUnread(), 60000);
-    const off = onLive((c) => { if (!c.recordType || c.recordType === 'TeamChat') void fetchUnread(); });
-    return () => { live = false; clearInterval(t); off(); };
-  }, [showTeamChat]);
+    void fetchUnreadTeam();
+    const t = setInterval(() => void fetchUnreadTeam(), 60000);
+    const off = onLive((c) => { if (!c.recordType || c.recordType === 'TeamChat') void fetchUnreadTeam(); });
+    return () => { clearInterval(t); off(); };
+  }, [showTeamChat, fetchUnreadTeam]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
   /** "Create lead" from the call window: the caller's number, filled in. */
@@ -512,6 +512,13 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
                 onOpenRecord={openRecord}
               />
             </>
+          )}
+
+          {/* the floating Team Chat bubble (like Zoho's Cliq Mini) — on every screen except Team Chat itself */}
+          {mounted && showTeamChat && currentView !== 'teamchat' && (
+            <Suspense fallback={null}>
+              <TeamChatDock leads={data.leads} onOpenLead={openLead} unread={unreadTeam} onUnreadChanged={() => void fetchUnreadTeam()} />
+            </Suspense>
           )}
 
           <Toasts />

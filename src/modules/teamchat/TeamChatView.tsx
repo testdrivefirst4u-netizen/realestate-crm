@@ -26,7 +26,7 @@ export interface TeamChatViewProps {
 }
 
 /** Avatar with the little presence dot (green = online now, grey = away). */
-const PersonAvatar: React.FC<{ p: TeamChatPerson; size?: 'sm' | 'md' }> = ({ p, size = 'md' }) => (
+export const PersonAvatar: React.FC<{ p: TeamChatPerson; size?: 'sm' | 'md' }> = ({ p, size = 'md' }) => (
   <span className="relative flex-none">
     <Avatar user={p} size={size} />
     <span className={cx('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white', p.online ? 'bg-[#2FBF71]' : 'bg-[#C6D4DF]')} aria-label={p.online ? 'Online' : 'Offline'} role="img" />
@@ -47,9 +47,11 @@ const LeadChip: React.FC<{ leadId: string; leads: Lead[]; mine: boolean; onOpenL
 };
 
 /* ------------------------------- the conversation ------------------------------ */
-const ThreadPanel: React.FC<{
+/** One conversation (also used by the floating dock, where `compact` keeps the back button visible). */
+export const ThreadPanel: React.FC<{
   person: TeamChatPerson; leads: Lead[]; onOpenLead: (id: string) => void; onBack: () => void; onActivity: () => void;
-}> = ({ person, leads, onOpenLead, onBack, onActivity }) => {
+  compact?: boolean;
+}> = ({ person, leads, onOpenLead, onBack, onActivity, compact }) => {
   const [msgs, setMsgs] = useState<TeamChatMessage[] | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -108,7 +110,7 @@ const ThreadPanel: React.FC<{
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[#F7FAFD]">
       <div className="flex items-center gap-2.5 border-b border-[#E3EDF5] bg-white px-3 py-2.5">
-        <button type="button" className="rounded p-1 text-[#5E778C] hover:bg-[#F2F7FB] lg:hidden" onClick={onBack} aria-label="Back"><ChevronLeft size={18} /></button>
+        <button type="button" className={cx('rounded p-1 text-[#5E778C] hover:bg-[#F2F7FB]', !compact && 'lg:hidden')} onClick={onBack} aria-label="Back"><ChevronLeft size={18} /></button>
         <PersonAvatar p={person} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-[#0B2A44]">{person.name}</p>
@@ -119,7 +121,7 @@ const ThreadPanel: React.FC<{
         </div>
       </div>
 
-      <div ref={boxRef} className="flex-1 space-y-2 overflow-y-auto p-4">
+      <div ref={boxRef} className={cx('flex-1 space-y-2 overflow-y-auto', compact ? 'p-3' : 'p-4')}>
         {!msgs ? <LoadingState /> : msgs.map((m) => (
           <div key={m.id} className={cx('max-w-[78%] break-words rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed', m.mine ? 'ml-auto rounded-br-sm bg-[#0B6BB0] text-white' : 'rounded-bl-sm bg-white text-[#0B2A44] ring-1 ring-[#E3EDF5]')}>
             {m.text}
