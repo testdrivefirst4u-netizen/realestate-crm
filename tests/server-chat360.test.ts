@@ -368,6 +368,11 @@ describe('outbound', () => {
     expect(message).toMatchObject({ messageType: 'template' });
   });
 
+  it('explains a 404 / HTML page from the template endpoint instead of dumping the page', async () => {
+    fakeChat360({ task: () => new Response('<!doctype html><html><head><title>Not Found</title></head><body><h1>Not Found</h1></body></html>', { status: 404 }) });
+    await expect(send({ phone: '9876501234', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ code: 'NOT_CONFIGURED', message: expect.stringContaining('template-send endpoint was not found') });
+  });
+
   it('does not use a dashboard template that is not approved', async () => {
     fakeChat360({
       templates: () => new Response(JSON.stringify({ data: [] }), { status: 200 }),

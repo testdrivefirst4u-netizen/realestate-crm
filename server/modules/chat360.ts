@@ -1406,8 +1406,14 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
   if (rejected) {
     await logError('chat360.send', 'UPSTREAM_' + code, truncate(bodyText, 500), '', ctx.user?.email || '', { url });
     if (isTemplate && (code === 401 || code === 403)) throw fail('NOT_CONFIGURED', `Chat360 did not accept the API key (HTTP ${code}). Copy it again from Chat360 → Settings → API Key.`);
+    // a 404 or an HTML page means the endpoint URL itself was not found — the service API / key, base URL or template path is wrong
+    const htmlPage = /^\s*<(?:!doctype|html)/i.test(bodyText);
+    if (isTemplate && (code === 404 || htmlPage)) {
+      throw fail('NOT_CONFIGURED', `Chat360's template-send endpoint was not found (HTTP ${code}) at ${url}. The Chat360 service API or its API key may not be set up for this account. Check the API key, base URL and template path under Settings → Integrations → Chat360 — or connect WhatsApp Direct (Meta) to send without Chat360.`);
+    }
+    const shown = htmlPage ? `HTTP ${code}` : rejected; // never dump an HTML error page into the message
     const hint = isTemplate ? '' : ' Typed replies only reach customers who messaged you in the last 24 hours — after that, send an approved template.';
-    throw upstream(`Chat360 rejected the message (HTTP ${code}): ${rejected}.${hint}`);
+    throw upstream(`Chat360 rejected the message (HTTP ${code}): ${shown}.${hint}`);
   }
   const providerId = truncate(str(parsed.message_id || parsed.m_id || parsed.messages?.[0]?.id || parsed.id || (parsed.data && (parsed.data.message_id || parsed.data.id)) || ''), 200);
   const lead = d.leadId ? await getLead(String(d.leadId)) : await findLeadByPhone(phone);
@@ -1460,10 +1466,15 @@ export async function test(): Promise<{ ok: boolean; message: string }> {
       const res = await fetchWithTimeout(joinUrl(cfg.baseUrl, cfg.templatePath), {
         method: 'POST', headers: apiKeyHeaders(cfg), body: JSON.stringify({ task_name: 'whatsapp_push_notification', extra: '', task_body: [] }),
       });
-      if (res.status !== 401 && res.status !== 403) lines.push(`✓ API key accepted (${maskSecret(cfg.apiKey)}) — template messages can be sent.`);
-      else {
+      if (res.status === 401 || res.status === 403) {
         ok = false;
         lines.push(`✗ API key rejected by Chat360 (HTTP ${res.status}).${shape ? ' ' + shape : ''} Copy the key again from Chat360 → Settings → API Key and save it here.`);
+      } else if (res.status === 404) {
+        // a 404 is not "key accepted": the endpoint itself was not found, so no template can be sent
+        ok = false;
+        lines.push(`✗ Template-send endpoint not found (HTTP 404) at ${joinUrl(cfg.baseUrl, cfg.templatePath)}. The Chat360 service API may not be enabled for this account, or the base URL / template path is wrong. Fix it here, or connect WhatsApp Direct (Meta) to send without Chat360.`);
+      } else {
+        lines.push(`✓ API key accepted (${maskSecret(cfg.apiKey)}) — template messages can be sent.`);
       }
     } catch (e: any) {
       ok = false;
