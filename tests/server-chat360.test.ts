@@ -414,6 +414,15 @@ describe('outbound', () => {
     expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.param_data).toEqual({ link: 'https://x/img.jpg', 'Customer Name': 'Ramesh', 'Advisor Name': 'Priya' });
   });
 
+  it('a successful task send (sent, not yet delivered) is not reported as a failure', async () => {
+    fakeChat360({ task: () => new Response(JSON.stringify({
+      msg: 'message sent',
+      response: { response_id: 'ok-1', response_result: [{ '917416561155': { 'sent status': 'success', 'delivered status': false, message_id: 'wamid.OK1' } }] },
+    }), { status: 200 }) });
+    const { message } = await send({ phone: '917416561155', templateName: 'welcome' }, ctx);
+    expect(message.messageType).toBe('template'); // did not throw: delivered:false just means "not delivered yet"
+  });
+
   it('unpacks an object failed_reason instead of showing [object Object]', async () => {
     fakeChat360({ task: () => new Response(JSON.stringify({
       msg: 'message not sent',

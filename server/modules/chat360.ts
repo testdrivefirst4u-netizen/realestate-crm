@@ -412,7 +412,10 @@ function taskSendError(parsed: any): string {
       for (const v of Object.values(row)) {
         if (!v || typeof v !== 'object') continue;
         const o = v as Record<string, unknown>;
-        const failed = /fail/i.test(str(o['sent status'] ?? o['sent_status'] ?? o.status)) || o['delivered status'] === false || str(o.message_id).toLowerCase() === 'null';
+        // a fresh send is "sent" but not yet "delivered" — delivered:false alone is NOT a failure
+        const sentStatus = str(o['sent status'] ?? o['sent_status'] ?? o.status);
+        if (/success|^sent$/i.test(sentStatus)) continue;
+        const failed = /fail/i.test(sentStatus) || (!sentStatus && (o['delivered status'] === false || str(o.message_id).toLowerCase() === 'null'));
         if (!failed) continue;
         // a value may itself be an object (e.g. failed_reason: { error: {...} }) — show its JSON, never "[object Object]"
         const valStr = (val: unknown) => (val && typeof val === 'object' ? truncate(JSON.stringify(val), 300) : str(val));
