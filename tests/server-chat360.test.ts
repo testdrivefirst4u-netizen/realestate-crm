@@ -398,6 +398,16 @@ describe('outbound', () => {
     await expect(send({ phone: '917416561155', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ message: expect.stringContaining('template parameter count does not match') });
   });
 
+  it("gives a media template's own sample URL as the fallback link", async () => {
+    const { templateSampleUrl } = await import('../server/modules/chat360');
+    fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
+      { title: 'drip_img', template_hash: 'cc86f1d4-3e01-470b-bcc6-4f5a67dd24f6', approval_status: '1', template_type: 'image', template_text: 'Hi {{1}}', sample_url: 'https://cdn.example.com/sample.jpg' },
+      { title: 'plain_text', template_hash: 'ccdd1111-3e01-470b-bcc6-4f5a67dd24f6', approval_status: '1', template_type: 'text', template_text: 'Hello' },
+    ] }), { status: 200 }) });
+    expect(await templateSampleUrl('drip_img')).toBe('https://cdn.example.com/sample.jpg'); // image header → its sample
+    expect(await templateSampleUrl('plain_text')).toBe(''); // no media header → no link
+  });
+
   it('template param names may contain spaces (Chat360 named params like "Customer Name")', async () => {
     const c = fakeChat360();
     await send({ phone: '9876501234', templateName: 'welcome', params: ['link=https://x/img.jpg', 'Customer Name=Ramesh', 'Advisor Name=Priya'] }, ctx);

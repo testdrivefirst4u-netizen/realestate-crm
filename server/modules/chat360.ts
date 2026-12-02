@@ -282,6 +282,28 @@ export async function templateNames(): Promise<string[]> {
   return (await templateDetails()).map((t) => t.name);
 }
 
+const sampleUrlCache = new Map<string, { url: string; at: number }>();
+
+/**
+ * The template's own sample media URL (from the dashboard list) — the fallback `link` for a Chat360 template send when
+ * no attachment was provided. Meta refuses a media-header template without a link ("Either one of media ID or link must
+ * be present"), and Chat360 does not substitute the sample by itself. '' when the template has no media header or sample.
+ */
+export async function templateSampleUrl(name: string): Promise<string> {
+  const key = tenantKey('tplsample:' + String(name || '').toLowerCase());
+  const hit = sampleUrlCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.url;
+  let url = '';
+  try {
+    const t = (await templateDetails()).find((x) => x.name.toLowerCase() === String(name || '').toLowerCase());
+    if (t && t.header !== 'none' && /^https:\/\//i.test(t.sampleUrl)) url = t.sampleUrl;
+  } catch {
+    /* no sample available */
+  }
+  sampleUrlCache.set(key, { url, at: Date.now() });
+  return url;
+}
+
 /** Languages offered when creating a template (code → label). Chat360 lists 66; these are the common Indian ones. */
 export const TEMPLATE_LANGUAGES: Array<{ code: string; label: string }> = [
   { code: 'en', label: 'English' }, { code: 'en_US', label: 'English (US)' }, { code: 'hi', label: 'Hindi' }, { code: 'te', label: 'Telugu' }, { code: 'ta', label: 'Tamil' },
