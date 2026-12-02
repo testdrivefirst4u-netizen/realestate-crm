@@ -51,7 +51,9 @@ const LeadChip: React.FC<{ leadId: string; leads: Lead[]; mine: boolean; onOpenL
 export const ThreadPanel: React.FC<{
   person: TeamChatPerson; leads: Lead[]; onOpenLead: (id: string) => void; onBack: () => void; onActivity: () => void;
   compact?: boolean;
-}> = ({ person, leads, onOpenLead, onBack, onActivity, compact }) => {
+  /** Docked popup (desktop bar): the back button minimises, this X closes the chat window. */
+  onClose?: () => void;
+}> = ({ person, leads, onOpenLead, onBack, onActivity, compact, onClose }) => {
   const [msgs, setMsgs] = useState<TeamChatMessage[] | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -119,6 +121,7 @@ export const ThreadPanel: React.FC<{
             {person.online || !person.lastSeenAt ? ` · ${roleLabel(person.role)}` : ''}
           </p>
         </div>
+        {onClose && <button type="button" onClick={onClose} className="rounded p-1 text-[#5E778C] hover:bg-[#F2F7FB]" aria-label="Close chat"><X size={16} /></button>}
       </div>
 
       <div ref={boxRef} className={cx('flex-1 space-y-2 overflow-y-auto', compact ? 'p-3' : 'p-4')}>
