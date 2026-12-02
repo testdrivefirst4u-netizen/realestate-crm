@@ -120,6 +120,8 @@ export const actions: ActionMap = {
   getEvents: {
     fn: async (d, ctx) => {
       const res = await eventsSince(d.sinceId);
+      // the browsers' regular polling doubles as the drip-campaign clock (claimed once a minute; no-op without the feature)
+      try { (await import('../modules/dripCampaigns')).dripTickSoon(); } catch { /* sending is the cron's job then */ }
       return { ...res, events: await filterEvents(ctx.user, res.events) };
     },
     perm: 'leads.view',

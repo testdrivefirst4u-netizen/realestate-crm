@@ -15,6 +15,7 @@
  *             A failed send is tried 3 times, an hour apart, then the campaign moves on and the log says why.
  */
 import crypto from 'crypto';
+import { after } from 'next/server';
 import nodemailer from 'nodemailer';
 import dns from 'dns/promises';
 import net from 'net';
@@ -22,7 +23,7 @@ import type { Readable } from 'node:stream';
 import type { ActionMap } from '../core/actions';
 import { auditLog, SYSTEM_CTX, type Ctx } from '../core/auth';
 import { CFG } from '../core/config';
-import { bumpVersion, col, nextSeq } from '../core/db';
+import { bumpVersion, col, isTestMode, nextSeq } from '../core/db';
 import { fail } from '../core/errors';
 import { addTimeline } from '../core/events';
 import { appUrl, decryptSecret, encryptSecret, getSecret } from '../core/settings';
@@ -462,6 +463,47 @@ export async function runDripDue(now = new Date(), until = Date.now() + RUN_BUDG
   return out;
 }
 
+/* --------------------------- opportunistic ticking --------------------------- */
+
+const TICK_EVERY_MS = 60_000;
+const TICK_BUDGET_MS = 25_000;
+
+/**
+ * Run this company's due drip steps now — claimed atomically, so it happens at most once a minute however many
+ * servers and browsers call it. Ridden by the browsers' regular polling (getEvents) and by starting a campaign,
+ * so campaigns keep flowing even when no external scheduler is calling /api/cron/meta (Vercel's Hobby plan runs
+ * it only once a day); the cron remains the backstop for hours when nobody has the CRM open. Never throws.
+ */
+export async function maybeRunDrip(now = new Date()): Promise<void> {
+  try {
+    if (!(currentTenant()?.features as any)?.dripCampaigns) return;
+    const locks = await col<{ _id: string; until: Date }>('dripLocks');
+    try {
+      const r = await locks.updateOne({ _id: 'tick', until: { $lt: now } }, { $set: { until: new Date(now.getTime() + TICK_EVERY_MS) } }, { upsert: true });
+      if (!r.modifiedCount && !r.upsertedCount) return; // this minute is already claimed
+    } catch (e: any) {
+      if (e?.code === 11000) return; // two requests raced for the claim: the other one has it
+      throw e;
+    }
+    await runDripDue(now, Date.now() + TICK_BUDGET_MS);
+  } catch (e: any) {
+    console.error('[drip:tick]', e?.message);
+  }
+}
+
+/** Run the tick after the current request has answered. A no-op in unit tests, which call maybeRunDrip themselves. */
+export function dripTickSoon(): void {
+  if (isTestMode()) return;
+  const t = currentTenant();
+  if (!t || !(t.features as any)?.dripCampaigns) return;
+  const tick = () => runWithTenant(t, () => maybeRunDrip()).catch(() => undefined);
+  try {
+    after(tick); // next/server: runs once the response has gone out, so the user never waits on sending
+  } catch {
+    void tick(); // outside a request (tests, scripts): just start it
+  }
+}
+
 /** Every company with the feature; the cron's share of time is split so one cannot hold up the others. */
 export async function runDripCron(now = new Date()): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
@@ -525,6 +567,7 @@ export async function setDripStatus(d: any, ctx: Ctx): Promise<{ ok: true }> {
   } else throw bad('Choose a status.');
   await (await campaignsCol()).updateOne({ _id: c._id }, { $set: { status: status as DripCampaign['status'], updatedAt: new Date() } });
   await auditLog(ctx, `Drip Campaign ${status === 'active' ? 'Started' : status === 'paused' ? 'Paused' : 'Archived'}`, 'Settings', c._id, c.name);
+  if (status === 'active') dripTickSoon(); // steps already due (and first steps with no wait) go out right away
   return { ok: true };
 }
 

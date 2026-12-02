@@ -8,7 +8,7 @@ import { runWithTenant } from '../server/core/tenant';
 import { getTenantById, invalidateTenant } from '../server/platform/registry';
 import { dispatch } from '../server/router';
 import { addLead, updateLead } from '../server/modules/leads';
-import { fillVars, nextOpen, runDripDue, saveDripCampaign, saveDripEmail, setDripStatus, testDripCampaign, unsubscribeEmail, unsubscribeUrl, unsubSigOk, getDrip, getDripActivity, stopDripLead } from '../server/modules/dripCampaigns';
+import { fillVars, maybeRunDrip, nextOpen, runDripDue, saveDripCampaign, saveDripEmail, setDripStatus, testDripCampaign, unsubscribeEmail, unsubscribeUrl, unsubSigOk, getDrip, getDripActivity, stopDripLead } from '../server/modules/dripCampaigns';
 
 const chatSend = vi.hoisted(() => vi.fn(async () => ({ message: {} })));
 const mailSend = vi.hoisted(() => vi.fn(async () => ({})));
@@ -454,5 +454,34 @@ describe('results', () => {
       await leads.updateOne({ _id: c }, { $set: { stage: CFG.STAGES.BOOKED } });
     });
     expect(await stats()).toMatchObject({ entered: 3, replied: 1, visits: 1, bookings: 1 });
+  });
+});
+
+describe('opportunistic tick (sending without an external cron)', () => {
+  it('maybeRunDrip sends due steps; the minute claim stops a second tick; the next minute runs again', async () => {
+    await running([WA]);
+    const a = await newLead();
+    await due(a);
+    await inCo(() => maybeRunDrip(noon));
+    expect(chatSend).toHaveBeenCalledTimes(1);
+
+    // the minute is claimed: a tick moments later does nothing, even with more work waiting
+    const b = await newLead();
+    await due(b);
+    await inCo(() => maybeRunDrip(new Date(noon.getTime() + 30_000)));
+    expect(chatSend).toHaveBeenCalledTimes(1);
+
+    // once the claim lapses, the next tick sends the waiting step
+    await inCo(() => maybeRunDrip(new Date(noon.getTime() + 61_000)));
+    expect(chatSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing for a company without the drip feature', async () => {
+    await running([WA]);
+    const a = await newLead();
+    await due(a);
+    await t.company('test', { dripCampaigns: false, chat360: true });
+    await inCo(() => maybeRunDrip(noon));
+    expect(chatSend).not.toHaveBeenCalled();
   });
 });

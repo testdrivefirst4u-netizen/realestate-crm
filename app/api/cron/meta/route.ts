@@ -30,6 +30,8 @@ export async function GET(req: Request) {
   const started = Date.now();
   try {
     const meta = await runMetaCron({ deadline: Date.now() + BUDGET_MS });
+    // drip campaign steps that are due — early, so a long Meta backfill cannot starve them of the 300s limit
+    const drip = await runDripCron().catch((e) => { console.error('[cron:meta] drip', e); return { error: 'failed' }; });
     // lead results that could not be sent to Meta at once (no Meta app needed for these)
     const conversions = await runConversionsCron().catch((e) => { console.error('[cron:meta] conversions', e); return { error: 'failed' }; });
     // Google reviews for the social inbox
@@ -38,8 +40,6 @@ export async function GET(req: Request) {
     const linkedin = await runLinkedInCron().catch((e) => { console.error('[cron:meta] linkedin', e); return { error: 'failed' }; });
     // scheduled social posts that are due
     const posts = await runPostsCron().catch((e) => { console.error('[cron:meta] posts', e); return { error: 'failed' }; });
-    // drip campaign steps that are due
-    const drip = await runDripCron().catch((e) => { console.error('[cron:meta] drip', e); return { error: 'failed' }; });
     const extra = { ...(Object.keys(drip).length ? { drip } : {}), ...(Object.keys(conversions).length ? { conversions } : {}), ...(Object.keys(inbox).length ? { inbox } : {}), ...(Object.keys(linkedin).length ? { linkedin } : {}), ...(Object.keys(posts).length ? { posts } : {}) };
     const data = Object.keys(extra).length ? { ...meta, ...extra } : meta;
     await recordJobRun('meta', started, true, summarize(data));
