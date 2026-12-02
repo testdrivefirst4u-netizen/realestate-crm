@@ -398,6 +398,14 @@ describe('outbound', () => {
     await expect(send({ phone: '917416561155', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ message: expect.stringContaining('template parameter count does not match') });
   });
 
+  it('unpacks an object failed_reason instead of showing [object Object]', async () => {
+    fakeChat360({ task: () => new Response(JSON.stringify({
+      msg: 'message not sent',
+      response: { response_result: [{ '917416561155': { 'sent status': 'failed', msg_deduction_on: true, failed_reason: { error: { message: 'Template param missing', code: 132000 } } } }] },
+    }), { status: 400 }) });
+    await expect(send({ phone: '917416561155', templateName: 'welcome' }, ctx)).rejects.toMatchObject({ message: expect.stringContaining('Template param missing') });
+  });
+
   it('does not use a dashboard template that is not approved', async () => {
     fakeChat360({
       templates: () => new Response(JSON.stringify({ data: [] }), { status: 200 }),

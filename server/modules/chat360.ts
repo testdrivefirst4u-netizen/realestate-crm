@@ -391,10 +391,15 @@ function taskSendError(parsed: any): string {
         const o = v as Record<string, unknown>;
         const failed = /fail/i.test(str(o['sent status'] ?? o['sent_status'] ?? o.status)) || o['delivered status'] === false || str(o.message_id).toLowerCase() === 'null';
         if (!failed) continue;
-        let why = str(o.msg ?? o.message ?? o.error ?? o.reason ?? o.error_message ?? o.failure_reason ?? o.errors);
+        // a value may itself be an object (e.g. failed_reason: { error: {...} }) — show its JSON, never "[object Object]"
+        const valStr = (val: unknown) => (val && typeof val === 'object' ? truncate(JSON.stringify(val), 300) : str(val));
+        let why = '';
+        for (const k of ['failed_reason', 'msg', 'message', 'error', 'reason', 'error_message', 'failure_reason', 'errors']) {
+          if (k in o && (typeof o[k] === 'object' ? !!o[k] : !!str(o[k]))) { why = valStr(o[k]); break; }
+        }
         if (!why) {
           // no named reason field — surface whatever extra fields the result carries, so the cause is still visible
-          why = Object.entries(o).filter(([k, val]) => !/^(sent[ _]?status|delivered[ _]?status|message_id)$/i.test(k) && str(val)).map(([k, val]) => `${k}: ${str(val)}`).join(', ');
+          why = Object.entries(o).filter(([k, val]) => !/^(sent[ _]?status|delivered[ _]?status|message_id|msg_deduction_on)$/i.test(k) && (typeof val === 'object' ? !!val : !!str(val))).map(([k, val]) => `${k}: ${valStr(val)}`).join(', ');
         }
         return why ? (top && top.toLowerCase() !== why.toLowerCase() ? `${top} — ${why}` : why) : top;
       }
