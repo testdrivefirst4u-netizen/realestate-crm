@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Maximize2, MessageCircle, Search, X } from 'lucide-react';
+import { Maximize2, MessageCircle, MessageSquareText, Search, Users, X } from 'lucide-react';
 import { api, type TeamChatPerson } from '../../core/api';
 import { onLive } from '../../core/live';
 import { formatRelative } from '../../core/dates';
@@ -31,6 +31,9 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
   const [err, setErr] = useState('');
   const [sel, setSel] = useState('');
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'chats' | 'people'>('chats');
+  // first load only: someone with no conversations yet lands on People, so the panel is never empty
+  const autoTab = useRef(false);
 
   const load = async () => {
     try { setPeople(await api.teamChat.people()); setErr(''); }
@@ -54,9 +57,14 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
     return () => clearTimeout(t);
   }, [sel, onUnreadChanged]);
 
+  useEffect(() => {
+    if (people && !autoTab.current) { autoTab.current = true; if (!people.some((p) => p.lastAt)) setTab('people'); }
+  }, [people]);
+
   const current = (people || []).find((p) => p.id === sel) || null;
   const q = query.trim().toLowerCase();
   const filtered = (people || []).filter((p) => !q || p.name.toLowerCase().includes(q) || roleLabel(p.role).toLowerCase().includes(q));
+  const convs = filtered.filter((p) => p.lastAt);
   const onlinePeople = filtered.filter((p) => p.online);
   const offlinePeople = filtered.filter((p) => !p.online);
 
@@ -123,14 +131,38 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
             </label>
           </div>
           {err ? <InlineNotice tone="warning" className="m-3">{err}</InlineNotice>
-            : !people ? <div className="p-6"><LoadingState /></div>
-            : !filtered.length ? <p className="p-6 text-center text-xs text-[#7E93A6]">{q ? 'No matches — try a different name.' : 'When more people join your team, you can chat with them here.'}</p>
-            : (
+            : !people ? <div className="flex-1 p-6"><LoadingState /></div>
+            : !filtered.length ? <p className="flex-1 p-6 text-center text-xs text-[#7E93A6]">{q ? 'No matches — try a different name.' : 'When more people join your team, you can chat with them here.'}</p>
+            : tab === 'chats' ? (
+              convs.length
+                ? <ul className="min-h-0 flex-1 overflow-y-auto">{convs.map(row)}</ul>
+                : <p className="flex-1 p-6 text-center text-xs text-[#7E93A6]">No chats yet — open <button type="button" className="font-bold text-[#0B6BB0] underline" onClick={() => setTab('people')}>People</button> and say hello.</p>
+            ) : (
               <ul className="min-h-0 flex-1 overflow-y-auto">
                 {section('Online', 'bg-[#2FBF71]', onlinePeople)}
                 {section('Offline', 'bg-[#C6D4DF]', offlinePeople)}
               </ul>
             )}
+
+          {/* bottom tabs, like Zoho Cliq's: Chats (with the unread badge) and People */}
+          <nav className="flex flex-none border-t border-[#E3EDF5] bg-white" aria-label="Team Chat sections">
+            {([
+              { key: 'chats' as const, label: 'Chats', icon: MessageSquareText, badge: unread },
+              { key: 'people' as const, label: 'People', icon: Users, badge: 0 },
+            ]).map((tb) => {
+              const on = tab === tb.key;
+              return (
+                <button key={tb.key} type="button" onClick={() => setTab(tb.key)} aria-pressed={on}
+                  className={cx('flex flex-1 flex-col items-center gap-0.5 py-2 text-[10.5px]', on ? 'font-bold text-[#0B6BB0]' : 'font-semibold text-[#5E778C] hover:text-[#0B2A44]')}>
+                  <span className="relative">
+                    <tb.icon size={18} aria-hidden="true" />
+                    {tb.badge > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E5484D] px-1 text-[9.5px] font-extrabold text-white ring-2 ring-white">{tb.badge > 99 ? '99+' : tb.badge}</span>}
+                  </span>
+                  {tb.label}
+                </button>
+              );
+            })}
+          </nav>
         </>
       )}
     </div>

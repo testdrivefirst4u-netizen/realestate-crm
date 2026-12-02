@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDb } from './helpers/mongo';
 import { CFG } from '../server/core/config';
 import { col } from '../server/core/db';
-import type { Ctx } from '../server/core/auth';
+import { createUser, login, validateSession, type Ctx } from '../server/core/auth';
 import { teamChatPeople, teamChatSend, teamChatThread, teamChatUnread } from '../server/modules/teamChat';
 
 let t: Awaited<ReturnType<typeof startTestDb>>;
@@ -105,5 +105,17 @@ describe('the people list', () => {
     await session(id(ravi), 30_000, 'ended_by_user'); // signed out → not online
     const again = await teamChatPeople(asha);
     expect(again.find((p) => p.id === id(ravi))!.online).toBe(false);
+  });
+
+  it('using the CRM keeps a long-lived session online: validateSession refreshes last seen (regression)', async () => {
+    await createUser({ name: 'Priya S', email: 'priya@test.local', password: 'correct-horse-1', role: 'RM', mustChangePassword: false }, null);
+    const r = await login('priya@test.local', 'correct-horse-1', { userAgent: 'vitest', ip: '::1' });
+    // the session is weeks from expiring, so the sliding-expiry branch does not run; last seen must still refresh
+    await (await col<any>(CFG.COLL.SESSIONS)).updateMany({}, { $set: { lastSeen: new Date(Date.now() - 2 * 3600_000), lastActive: new Date(Date.now() - 2 * 3600_000) } });
+    const before = await teamChatPeople(asha);
+    expect(before.find((p) => p.name === 'Priya S')!.online).toBe(false);
+    await validateSession(r.token); // any request from her browser (a poll, a click)
+    const after = await teamChatPeople(asha);
+    expect(after.find((p) => p.name === 'Priya S')!.online).toBe(true);
   });
 });

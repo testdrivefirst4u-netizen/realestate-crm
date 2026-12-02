@@ -569,6 +569,10 @@ export async function validateSession(token: string): Promise<{ user: PublicUser
   if (!u.support && s.expiresAt.getTime() - Date.now() < CFG.SESSION_HOURS * 1800000) {
     expiresAt = new Date(Date.now() + CFG.SESSION_HOURS * 3600000);
     await (await sessions()).updateOne({ _id: s._id }, { $set: { expiresAt, lastSeen: new Date() } });
+  } else if (Date.now() - (s.lastSeen?.getTime() || 0) > 60_000) {
+    // keep "last seen" fresh anyway (at most one write a minute per device) — Team Chat presence
+    // and the Devices screen read it, and the sliding-expiry branch above may not run for weeks
+    await (await sessions()).updateOne({ _id: s._id }, { $set: { lastSeen: new Date() } });
   }
   // what the company chose for this role (Settings › Roles & access): the Platform support account is never limited
   const access = u.support ? null : await accessOfRole(normalizeRole(u.role));
