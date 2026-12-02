@@ -61,13 +61,13 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
   };
   const loadRef = useRef(load);
   loadRef.current = load;
+  // fast poll while something is open; a slow one otherwise, so the bar's online count stays roughly right
   const needPeople = !!panel || docked.length > 0 || mOpen;
   useEffect(() => {
-    if (!needPeople) return;
     let on = true;
     const loop = () => { if (on) void loadRef.current(); };
     loop();
-    const t = setInterval(loop, 15000);
+    const t = setInterval(loop, needPeople ? 15000 : 90000);
     const off = onLive((c) => { if (!c.recordType || c.recordType === 'TeamChat') loop(); });
     return () => { on = false; clearInterval(t); off(); };
   }, [needPeople]);
@@ -162,9 +162,9 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
     const on = panel === key;
     return (
       <button type="button" onClick={() => setPanel(on ? null : key)} aria-pressed={on}
-        className={cx('flex w-[74px] flex-col items-center gap-0.5 py-1.5 text-[10.5px]', on ? 'bg-[#EAF4FB] font-bold text-[#0B6BB0]' : 'font-semibold text-[#5E778C] hover:bg-[#F7FAFC] hover:text-[#0B2A44]')}>
+        className={cx('flex h-full w-[66px] flex-col items-center justify-center gap-0.5 text-[9.5px] leading-none', on ? 'bg-[#EAF4FB] font-bold text-[#0B6BB0]' : 'font-semibold text-[#5E778C] hover:bg-[#F7FAFC] hover:text-[#0B2A44]')}>
         <span className="relative">
-          <Icon size={18} aria-hidden="true" />
+          <Icon size={17} aria-hidden="true" />
           {badge > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E5484D] px-1 text-[9.5px] font-extrabold text-white ring-2 ring-white">{badge > 99 ? '99+' : badge}</span>}
         </span>
         {label}
@@ -173,11 +173,11 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
   };
 
   const desktop = (
-    <div className="absolute bottom-0 left-4 z-30 hidden items-end gap-1.5 lg:flex">
-      {/* the tab bar: Chats | People — leftmost, beside the sidebar, like Zoho's */}
-      <div className="relative">
+    <div className="z-30 hidden h-11 flex-none items-stretch border-t border-[#D3E3F0] bg-white shadow-[0_-2px_10px_rgba(8,30,51,0.06)] lg:flex">
+      {/* the tabs on the left of the bar, like Zoho's: Chats | People */}
+      <div className="relative flex items-stretch">
         {panel && (
-          <div className="absolute bottom-full left-0 flex h-[480px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
+          <div className="absolute bottom-full left-2 flex h-[480px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
             <div className="flex flex-none items-center gap-2 bg-[#0B2A44] px-3 py-2 text-white">
               <MessageCircle size={16} aria-hidden="true" />
               <div className="min-w-0 flex-1 leading-tight">
@@ -191,31 +191,40 @@ export const TeamChatDock: React.FC<TeamChatDockProps> = ({ leads, onOpenLead, u
             {listBody(panel, openChat)}
           </div>
         )}
-        <div className="flex items-end overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-4px_18px_rgba(8,30,51,0.14)]">
-          {tabBtn('chats', 'Chats', MessageSquareText, unread)}
-          <span className="h-7 w-px self-center bg-[#EEF3F7]" aria-hidden="true" />
-          {tabBtn('people', 'People', Users, 0)}
-        </div>
+        {tabBtn('chats', 'Chats', MessageSquareText, unread)}
+        <span className="my-2 w-px bg-[#EEF3F7]" aria-hidden="true" />
+        {tabBtn('people', 'People', Users, 0)}
+      </div>
+      <span className="my-2 w-px bg-[#E3EDF5]" aria-hidden="true" />
+
+      {/* docked conversations — each its own strip on the bar, amber when messages are waiting */}
+      <div className="flex min-w-0 items-stretch gap-1.5 pl-1.5">
+        {dockedPeople.map((p) => (
+          <div key={p.id} className="relative flex items-stretch">
+            {active === p.id && (
+              <div className="absolute bottom-full left-0 flex h-[460px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
+                <ThreadPanel compact person={p} leads={leads} onOpenLead={onOpenLead} onBack={() => setActive('')} onClose={() => closeChat(p.id)} onActivity={onActivity} />
+              </div>
+            )}
+            <div className={cx('my-1 flex w-[212px] items-center gap-2 rounded-md border pl-1.5 pr-1', p.unread ? 'border-[#EBD79A] bg-[#FBF0C8]' : 'border-[#E3EDF5] bg-[#F7FAFC]')}>
+              <button type="button" onClick={() => setActive((a) => (a === p.id ? '' : p.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={p.online ? `${p.name} · Online` : p.name}>
+                <PersonAvatar p={p} size="sm" />
+                {p.unread > 0 && <span className="flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-[#E5484D] px-1 text-[10px] font-bold text-white">{p.unread > 99 ? '99+' : p.unread}</span>}
+                <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-[#0B2A44]">{p.name}</span>
+              </button>
+              <button type="button" onClick={() => closeChat(p.id)} className="rounded p-1 text-[#8AA0B2] hover:bg-black/5 hover:text-[#0B2A44]" aria-label={`Close chat with ${p.name}`}><X size={14} /></button>
+            </div>
+          </div>
+        ))}
       </div>
 
-      {/* docked conversations — each its own strip to the right of the tabs, amber when messages are waiting */}
-      {dockedPeople.map((p) => (
-        <div key={p.id} className="relative">
-          {active === p.id && (
-            <div className="absolute bottom-full left-0 mb-0 flex h-[460px] w-[340px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-[#D3E3F0] bg-white shadow-[0_-10px_36px_rgba(8,30,51,0.28)]">
-              <ThreadPanel compact person={p} leads={leads} onOpenLead={onOpenLead} onBack={() => setActive('')} onClose={() => closeChat(p.id)} onActivity={onActivity} />
-            </div>
-          )}
-          <div className={cx('flex w-[228px] items-center gap-2 rounded-t-xl border border-b-0 py-1.5 pl-2 pr-1 shadow-[0_-4px_18px_rgba(8,30,51,0.14)]', p.unread ? 'border-[#EBD79A] bg-[#FBF0C8]' : 'border-[#D3E3F0] bg-white')}>
-            <button type="button" onClick={() => setActive((a) => (a === p.id ? '' : p.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={p.online ? `${p.name} · Online` : p.name}>
-              <PersonAvatar p={p} size="sm" />
-              {p.unread > 0 && <span className="flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-[#E5484D] px-1 text-[10px] font-bold text-white">{p.unread > 99 ? '99+' : p.unread}</span>}
-              <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-[#0B2A44]">{p.name}</span>
-            </button>
-            <button type="button" onClick={() => closeChat(p.id)} className="rounded p-1 text-[#8AA0B2] hover:bg-black/5 hover:text-[#0B2A44]" aria-label={`Close chat with ${p.name}`}><X size={14} /></button>
-          </div>
-        </div>
-      ))}
+      {/* right side of the bar: who is online, and the full screen */}
+      <div className="ml-auto flex flex-none items-center gap-1 pr-3">
+        <button type="button" onClick={() => setPanel((v) => (v === 'people' ? null : 'people'))} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold text-[#5E778C] hover:bg-[#F7FAFC] hover:text-[#0B2A44]" title="Who is online">
+          <span className="h-2 w-2 rounded-full bg-[#2FBF71]" aria-hidden="true" />{people ? `${onlineCount} online` : 'Team'}
+        </button>
+        <button type="button" onClick={() => router.push(viewHref('teamchat'))} className="rounded-md p-1.5 text-[#5E778C] hover:bg-[#F7FAFC] hover:text-[#0B2A44]" title="Open Team Chat full screen" aria-label="Open Team Chat full screen"><Maximize2 size={15} /></button>
+      </div>
     </div>
   );
 
