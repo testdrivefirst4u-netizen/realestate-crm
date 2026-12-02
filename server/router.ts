@@ -85,6 +85,7 @@ import { actions as engagementActions } from './modules/engagement';
 import { actions as orgActions } from './modules/org';
 import { actions as scorecardActions } from './modules/scorecard';
 import { actions as insightActions } from './modules/insights';
+import { actions as teamChatActions } from './modules/teamChat';
 
 export const registry: ActionMap = {
   ...systemActions,
@@ -157,6 +158,7 @@ export const registry: ActionMap = {
   ...orgActions,
   ...scorecardActions,
   ...insightActions,
+  ...teamChatActions,
 };
 
 const STATUS: Record<string, number> = {
@@ -217,6 +219,8 @@ const VIEWER_ACTIONS = new Set([
   'listInbox', 'getInboxThread', 'refreshInboxPeople', 'listAdCampaigns', 'getWebsiteAnalytics', 'getAnalyticsReport', 'getSearchPerformance', 'getSearchIndexing', 'getSearchSitemaps', 'getBusinessProfile', 'getBusinessPerformance', 'getBusinessPhotos', 'getBusinessReviews', 'getReviewAutoReply', 'listCompetitors', 'listMetaAds',
   'listPartners', 'getPartner', 'partnerLeads', 'partnerCommissions', 'commissionSummary', 'checkCpRegistration',
   'changePassword', 'updateProfile', 'totpSetup', 'totpEnable', 'totpDisable', 'touchSession', 'mySessions', 'endMySession', 'endMyOtherSessions', 'pushStatus', 'pushSubscribe', 'pushUnsubscribe', 'pushTest',
+  // Team Chat is talking to colleagues, not changing CRM data — view-only users may use it too
+  'teamChatPeople', 'teamChatThread', 'teamChatSend', 'teamChatUnread',
 ]);
 /** The person's own account: their own number is theirs to see, whatever they may see of customers'. */
 const OWN_ACCOUNT_ACTIONS = new Set(['login', 'me', 'updateProfile']);

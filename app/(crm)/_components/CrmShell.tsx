@@ -37,6 +37,7 @@ import { F, REFRESH_EVENT, STAGES } from '@/src/core/config';
 import { nextFollowupDate } from '@/src/core/analytics';
 import { isSameDay } from '@/src/core/dates';
 import { TenantProvider, companyOf, hasFeature, resolveFeatures, type FeatureName } from '@/src/core/tenant';
+import { onLive } from '@/src/core/live';
 import { DEFAULT_VIEW, viewAllowed, viewFromPath, viewHref, type ViewId } from '@/src/core/views';
 import { initGlobalFontAutoScaler } from '@/src/utils/fontSizeAdjuster';
 import type { NotificationItem } from '@/src/types/crm';
@@ -221,6 +222,18 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
     const t = setInterval(() => void fetchUnread(), 90000);
     return () => { live = false; clearInterval(t); };
   }, [showChats]);
+  // unread Team Chat messages from colleagues → the badge on the Team Chat nav entry
+  const showTeamChat = viewAllowed('teamchat', serverSettings, engine.can);
+  const [unreadTeam, setUnreadTeam] = useState(0);
+  useEffect(() => {
+    if (!showTeamChat) { setUnreadTeam(0); return; }
+    let live = true;
+    const fetchUnread = () => api.teamChat.unread().then((r) => { if (live) setUnreadTeam(r.unread); }).catch(() => undefined);
+    void fetchUnread();
+    const t = setInterval(() => void fetchUnread(), 60000);
+    const off = onLive((c) => { if (!c.recordType || c.recordType === 'TeamChat') void fetchUnread(); });
+    return () => { live = false; clearInterval(t); off(); };
+  }, [showTeamChat]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
   /** "Create lead" from the call window: the caller's number, filled in. */
@@ -363,7 +376,7 @@ export function CrmShell({ init, children }: { init: CrmEngineInit; children: Re
             can={engine.can}
             features={features}
             onLogout={handleLogout}
-            counts={{ ...sidebarCounts, unreadChats }}
+            counts={{ ...sidebarCounts, unreadChats, unreadTeam }}
           />
 
           <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">

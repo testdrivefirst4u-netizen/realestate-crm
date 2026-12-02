@@ -56,6 +56,7 @@ export const ACCESS_ITEMS: AccessItem[] = [
   { id: 'team.agents', group: 'Team', label: 'Add and manage agents', perms: ['users.manageAgents'], writes: true, note: 'Create agent accounts, change or deactivate them, reset their passwords, set targets and see the team list. Off: none of that — the team screen is closed to them. Admins always can.' },
   { id: 'tasks', group: 'Work', label: 'Tasks', perms: ['tasks.manage'], writes: true },
   { id: 'ai', group: 'Work', label: 'AI assistant', perms: ['ai.use', 'ai.actions'], writes: true },
+  { id: 'screen.teamchat', group: 'Screens', label: 'Team Chat', perms: [], screen: 'teamchat', note: 'Private messages between your own team members, with online status.' },
   { id: 'screen.mis', group: 'Screens', label: 'Sales MIS', perms: [], screen: 'mis' },
   { id: 'screen.performance', group: 'Screens', label: 'YTD / MTD', perms: [], screen: 'performance' },
   { id: 'screen.kanban', group: 'Screens', label: 'Enquiry Status', perms: [], screen: 'kanban' },

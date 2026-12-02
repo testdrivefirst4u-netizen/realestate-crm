@@ -9,17 +9,17 @@ import { hasFeature, sectorLabel, type FeatureName } from './features';
 import type { Permission } from './rbac';
 
 export type ViewId =
-  | 'today' | 'dashboard' | 'mis' | 'performance' | 'leads' | 'segments' | 'kanban' | 'followups' | 'tasks' | 'inventory' | 'chat360' | 'calls'
+  | 'today' | 'dashboard' | 'mis' | 'performance' | 'leads' | 'segments' | 'kanban' | 'followups' | 'tasks' | 'inventory' | 'chat360' | 'calls' | 'teamchat'
   | 'documents' | 'templates' | 'reports' | 'clientreport' | 'audit' | 'settings' | 'inbox' | 'posts' | 'ads' | 'analytics' | 'searchconsole' | 'businessprofile' | 'dripcampaigns' | 'whatsappcampaigns' | 'whatsappcredits' | 'chatbots' | 'botanalytics' | 'webchat' | 'competitors' | 'partners';
 
-export const VIEW_IDS: ViewId[] = ['today', 'dashboard', 'mis', 'performance', 'leads', 'segments', 'kanban', 'followups', 'tasks', 'inventory', 'chat360', 'calls', 'documents', 'templates', 'reports', 'clientreport', 'audit', 'settings', 'inbox', 'posts', 'ads', 'analytics', 'searchconsole', 'businessprofile', 'dripcampaigns', 'whatsappcampaigns', 'whatsappcredits', 'chatbots', 'botanalytics', 'webchat', 'competitors', 'partners'];
+export const VIEW_IDS: ViewId[] = ['today', 'dashboard', 'mis', 'performance', 'leads', 'segments', 'kanban', 'followups', 'tasks', 'inventory', 'chat360', 'calls', 'teamchat', 'documents', 'templates', 'reports', 'clientreport', 'audit', 'settings', 'inbox', 'posts', 'ads', 'analytics', 'searchconsole', 'businessprofile', 'dripcampaigns', 'whatsappcampaigns', 'whatsappcredits', 'chatbots', 'botanalytics', 'webchat', 'competitors', 'partners'];
 
 export const DEFAULT_VIEW: ViewId = 'dashboard';
 
 /** Page headings (top bar) and browser-tab titles. */
 export const VIEW_TITLES: Record<ViewId, string> = {
   today: 'Today', dashboard: 'Dashboard', mis: 'Sales MIS', performance: 'YTD / MTD', leads: 'All Leads', segments: 'Client Segments', kanban: 'Enquiry Status', followups: 'Follow-ups', tasks: 'Tasks & Notes',
-  inventory: 'Inventory', chat360: 'WhatsApp', calls: 'Call History', documents: 'Documents', templates: 'Templates', reports: 'Reports', audit: 'Audit Log', settings: 'Settings',
+  inventory: 'Inventory', chat360: 'WhatsApp', calls: 'Call History', teamchat: 'Team Chat', documents: 'Documents', templates: 'Templates', reports: 'Reports', audit: 'Audit Log', settings: 'Settings',
   inbox: 'Social Inbox', posts: 'Post Scheduler', ads: 'Ads Manager', analytics: 'Website Analytics', searchconsole: 'Search Console', businessprofile: 'Business Profile', dripcampaigns: 'Drip Campaigns', whatsappcampaigns: 'WhatsApp Campaigns', whatsappcredits: 'WhatsApp Credits', chatbots: 'Chatbots', botanalytics: 'Bot Analytics', webchat: 'Live Chat', competitors: 'Competitor Ads', partners: 'Channel Partners', clientreport: 'Client Report',
 };
 

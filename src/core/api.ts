@@ -86,6 +86,20 @@ export interface BackupInfo {
 
 /** A device someone is signed in on (server: auth.listUserSessions). */
 export interface DeviceSession { id: string; device: string; ip: string; signedInAt: string; lastActiveAt: string; current: boolean }
+
+/* ---- Team Chat (server/modules/teamChat.ts) ---- */
+/** A teammate in Team Chat: presence, my unread count from them and our conversation's last line. */
+export interface TeamChatPerson {
+  id: string; name: string; role: string; avatar: string;
+  online: boolean;
+  lastSeenAt: string;
+  unread: number;
+  lastText: string;
+  lastAt: string;
+  lastFromMe: boolean;
+}
+/** One Team Chat message; `readAt` is set once the other person has opened the thread ("Seen"). */
+export interface TeamChatMessage { id: string; from: string; text: string; leadId: string; at: string; readAt: string; mine: boolean }
 export interface JcAgent { id: string; name: string; role: string; extension: string; email: string; loginId: string; status: string; canCallOut: boolean }
 export interface JcAgentsRes { agents: JcAgent[]; users: Array<{ id: string; name: string; email: string; role: string; link: string; agent: JcAgent | null; auto: boolean; mobile: string }> }
 /** jcMyCall: the call this user's phone is ringing for / on / just finished (server/modules/jcCalls.ts MyCall). */
@@ -687,6 +701,13 @@ export const api = {
     setStatus: (id: string, status: 'active' | 'paused') => request<{ ok: true }>('waBotStatus', { id, status }),
     remove: (id: string) => request<{ ok: true }>('waBotDelete', { id }),
     simulate: (d: { id: string; rev: number; state?: unknown; text?: string; replyId?: string }) => request<BotSimResult>('waBotSimulate', d, { timeoutMs: 45000 }),
+  },
+
+  teamChat: {
+    people: () => request<TeamChatPerson[]>('teamChatPeople', {}),
+    thread: (withId: string, since?: string) => request<{ messages: TeamChatMessage[] }>('teamChatThread', { withId, ...(since ? { since } : {}) }),
+    send: (d: { to: string; text?: string; leadId?: string }) => request<{ message: TeamChatMessage }>('teamChatSend', d),
+    unread: () => request<{ unread: number }>('teamChatUnread', {}),
   },
 
   botChats: {
