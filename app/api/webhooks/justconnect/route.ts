@@ -9,7 +9,7 @@ import { runWithTenant } from '@/server/core/tenant';
 import { getSecret } from '@/server/core/settings';
 import { logError } from '@/server/core/events';
 import { getTenantById } from '@/server/platform/registry';
-import { announceRinging, finishCall, ingestJcCall, type JcCall } from '@/server/modules/jcCalls';
+import { announceRinging, finishCall, handleJcScored, ingestJcCall, type JcCall } from '@/server/modules/jcCalls';
 import { validJcSignature } from '@/server/integrations/justconnect';
 
 export const runtime = 'nodejs';
@@ -40,6 +40,11 @@ export async function POST(req: Request) {
       return json({ error: 'bad json' }, 400);
     }
     const event = String(body?.event || req.headers.get('x-jc-event') || '');
+    // call_log.scored carries `score`, not `call`: attach the AI score to its call (2xx at once, work after)
+    if (event === 'call_log.scored' && body?.score) {
+      after(() => runWithTenant(tenant, () => handleJcScored(body.score)).catch(() => undefined));
+      return json({ ok: true });
+    }
     const call = body?.call as JcCall | undefined;
     if (!event.startsWith('call_log.') || !call?.id) return json({ ok: true, ignored: event || 'no event' });
 

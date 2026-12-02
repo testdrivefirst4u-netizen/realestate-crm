@@ -333,10 +333,31 @@ export interface CopilotAction {
   destructive?: boolean;
 }
 
+/** JustConnect's AI score of a call: 0–100 with grade, per-criterion evidence, deductions and a coaching line. */
+export interface CallScore {
+  id: string;
+  call: string;
+  scoredAt: string;
+  startedAt?: string;
+  agent?: { name: string; extension: string } | null;
+  department?: string;
+  score: number;
+  beforeDeductions?: number | null;
+  grade: string;
+  gradeLabel: string;
+  scriptAdherence?: number | null;
+  criteria: Array<{ key: string; label: string; score: number | null; weight: number | null; why: string }>;
+  penalties: Array<{ key: string; label: string; points: number; quote: string; why: string }>;
+  summary: string;
+  coaching: string;
+}
+
 export interface CallRecord {
   /** AI read of the customer from the call: Hot / Warm / Cold, and why. */
   aiTemperature?: string;
   aiTemperatureReason?: string;
+  /** JustConnect's AI call score (0–100, grade, criteria, penalties, coaching). */
+  aiScore?: CallScore;
   id: string;
   leadId: string;
   customerName: string;

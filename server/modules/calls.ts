@@ -56,6 +56,8 @@ function serialize(r: any) {
     transcriptFileId: str(r.transcriptFileId), transcript: str(r.transcript), transcriptSource: str(r.transcriptSource), aiSummary: str(r.aiSummary),
     keyPoints: list(r.keyPoints), followupActions: list(r.followupActions), loggedBy: str(r.loggedBy), createdAt: toIso(r.createdAt), notes: str(r.notes),
     aiTemperature: str(r.aiTemperature), aiTemperatureReason: str(r.aiTemperatureReason),
+    // JustConnect's AI call score, stored already sanitised (jcCalls.sanitizeJcScore)
+    ...(r.aiScore ? { aiScore: r.aiScore } : {}),
   } as Record<string, any>;
 }
 

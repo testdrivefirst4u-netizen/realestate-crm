@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CalendarClock, Check, ChevronDown, ChevronRight, Clock, Download, ExternalLink, FileAudio, Headphones, Link2, NotebookPen, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Plus, RefreshCw, Search, Sparkles, Upload, UserPlus, X,
 } from 'lucide-react';
-import { CRMSettings, CallRecord, Lead, UserAccount } from '../../types/crm';
+import { CRMSettings, CallRecord, CallScore, Lead, UserAccount } from '../../types/crm';
 import { F, REFRESH_EVENT } from '../../core/config';
 import { api } from '../../core/api';
 import { searchLeads } from '../../core/analytics';
@@ -531,6 +531,16 @@ const DirectionIcon: React.FC<{ call: CallRecord }> = ({ call }) => {
 
 const TEMP_CLS: Record<string, string> = { Hot: 'bg-[#FDECEC] text-[#9A2A1A]', Warm: 'bg-[#FDF3E1] text-[#7A4A06]', Cold: 'bg-[#E8F0F6] text-[#29465E]' };
 
+/** JustConnect call-score grades (excellent 85–100 · very-good 70–84 · good 55–69 · needs-improvement 40–54 · poor 0–39). */
+const GRADE_CLS: Record<string, string> = {
+  excellent: 'bg-[#E1F5EA] text-[#14653F]',
+  'very-good': 'bg-[#E1F5EA] text-[#2E7D4F]',
+  good: 'bg-[#E4F0FA] text-[#0B6BB0]',
+  'needs-improvement': 'bg-[#FDF3E1] text-[#7A4A06]',
+  poor: 'bg-[#FDECEC] text-[#9A2A1A]',
+};
+const gradeCls = (grade: string) => GRADE_CLS[grade] || 'bg-[#EEF4F9] text-[#5E778C]';
+
 const CallRow: React.FC<{
   call: CallRecord;
   lead?: Lead;
@@ -608,10 +618,11 @@ const CallRow: React.FC<{
           )}
           {lead && String(lead[F.RM] || '').trim() && <span>RM {lead[F.RM]}</span>}
         </div>
-        {(c.outcome || c.aiTemperature || hasSummary(c)) && (
+        {(c.outcome || c.aiTemperature || c.aiScore || hasSummary(c)) && (
           <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
             {c.outcome && <Badge tone={outcomeTone(c.outcome)}>{c.outcome}</Badge>}
             {c.aiTemperature && <span className={cx('rounded-full px-2 py-px text-[10.5px] font-bold', TEMP_CLS[c.aiTemperature] || TEMP_CLS.Cold)}>AI: {c.aiTemperature}</span>}
+            {c.aiScore && <span className={cx('rounded-full px-2 py-px text-[10.5px] font-bold tabular-nums', gradeCls(c.aiScore.grade))} title={`Call score ${c.aiScore.score}/100 · ${c.aiScore.gradeLabel}`}>Score {c.aiScore.score} · {c.aiScore.gradeLabel}</span>}
             {hasSummary(c) && <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#0B6BB0]"><Sparkles size={10} /> AI summary</span>}
           </div>
         )}
@@ -682,6 +693,57 @@ const SectionTitle: React.FC<{ icon?: React.ReactNode; children: React.ReactNode
   <div className="flex items-center justify-between gap-2 mb-1.5">
     <h5 className="text-[10.5px] uppercase font-bold tracking-wider text-[#5E778C] inline-flex items-center gap-1.5">{icon}{children}</h5>
     {right}
+  </div>
+);
+
+/** JustConnect's AI call score: the number and grade, the evidence per criterion, any deductions, and the coaching line. */
+const ScoreCard: React.FC<{ score: CallScore }> = ({ score: s }) => (
+  <div className="rounded-xl border border-[#D3E3F0] bg-white p-3">
+    <SectionTitle
+      icon={<Sparkles size={12} className="text-[#0B6BB0]" />}
+      right={<span className={cx('rounded-full px-2 py-px text-[10.5px] font-bold', gradeCls(s.grade))}>{s.gradeLabel}</span>}
+    >
+      Call score
+    </SectionTitle>
+    <div className="flex items-baseline gap-2 flex-wrap">
+      <span className="text-2xl font-bold tabular-nums text-[#0B2A44]">{s.score}<span className="text-[13px] font-semibold text-[#7E93A6]">/100</span></span>
+      {s.beforeDeductions !== null && s.beforeDeductions !== undefined && s.beforeDeductions !== s.score && (
+        <span className="text-[11px] text-[#5E778C]">before deductions {s.beforeDeductions}</span>
+      )}
+      {s.scriptAdherence !== null && s.scriptAdherence !== undefined && (
+        <span className="text-[11px] text-[#5E778C]">· script {s.scriptAdherence}%</span>
+      )}
+      {s.agent?.name && <span className="text-[11px] text-[#5E778C]">· {s.agent.name}</span>}
+    </div>
+    {s.summary && <p className="mt-1.5 text-[12.5px] text-[#0F2233] leading-relaxed">{s.summary}</p>}
+    {s.coaching && (
+      <p className="mt-1.5 rounded-lg bg-[#FDF8EC] border border-[#F2E3BD] px-2.5 py-1.5 text-[12px] text-[#6A4E07]">
+        <span className="font-bold">Coach: </span>{s.coaching}
+      </p>
+    )}
+    {s.penalties.length > 0 && (
+      <div className="mt-2 space-y-1.5">
+        {s.penalties.map((p, i) => (
+          <div key={i} className="rounded-lg bg-[#FDECEC] border border-[#F6C9C5] px-2.5 py-1.5 text-[12px] text-[#7A2518]">
+            <span className="font-bold">−{p.points} {p.label}.</span> {p.why}
+            {p.quote && <span className="block mt-0.5 italic text-[#9A4336]">“{p.quote}”</span>}
+          </div>
+        ))}
+      </div>
+    )}
+    {s.criteria.length > 0 && (
+      <div className="mt-2 divide-y divide-[#EEF4F9]">
+        {s.criteria.map((c) => (
+          <div key={c.key} className="py-1.5 flex items-start gap-2">
+            <span className="w-10 flex-none text-right text-[12px] font-bold tabular-nums text-[#0B2A44]">{c.score === null ? '—' : `${c.score}/10`}</span>
+            <span className="min-w-0">
+              <span className="block text-[12px] font-semibold text-[#0F2233]">{c.label}{c.score === null && <span className="ml-1.5 text-[10.5px] font-medium text-[#8EA3B5]">did not apply</span>}</span>
+              {c.why && <span className="block text-[11.5px] text-[#5E778C]">{c.why}</span>}
+            </span>
+          </div>
+        ))}
+      </div>
+    )}
   </div>
 );
 
@@ -832,6 +894,8 @@ const CallDetails: React.FC<CallDetailsProps> = ({ call, lead, match, leads, can
               <p className="text-[#7E93A6]">{recording ? 'No summary yet.' : 'A summary is written once the call has a recording.'}</p>
             )}
           </div>
+
+          {call.aiScore && <ScoreCard score={call.aiScore} />}
 
           {transcript && (
             <TranscriptView

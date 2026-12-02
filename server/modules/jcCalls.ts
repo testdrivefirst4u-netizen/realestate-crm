@@ -436,8 +436,8 @@ async function pendingFinish(limit = 20): Promise<string[]> {
  * Catch up with JustConnect's call log: every call changed since the last sync (first time: the last 3 days), then the
  * pending recordings / AI / missed-call steps. Stops at `deadline`. Safe to run often and in parallel with the webhook.
  */
-export async function syncJcCalls(opts: { deadline?: number; finish?: boolean } = {}): Promise<{ saved: number; created: number; finished: number; skipped?: string }> {
-  const out = { saved: 0, created: 0, finished: 0 };
+export async function syncJcCalls(opts: { deadline?: number; finish?: boolean } = {}): Promise<{ saved: number; created: number; finished: number; scores?: number; skipped?: string }> {
+  const out: { saved: number; created: number; finished: number; scores?: number } = { saved: 0, created: 0, finished: 0 };
   if (!(await getSecret('JUSTCONNECT_API_KEY'))) return { ...out, skipped: 'not connected' };
   const deadline = opts.deadline || Date.now() + 45_000;
   const s = await settingsAll();
@@ -467,6 +467,133 @@ export async function syncJcCalls(opts: { deadline?: number; finish?: boolean } 
       if (r.recording || r.ai || r.missed || r.remark) out.finished++;
     }
   }
+  // AI call scores: the catch-up that makes the webhook's short retry window (1/5/15 s) safe to miss
+  try {
+    const sc = await syncJcScores({ deadline });
+    if (sc.saved) out.scores = sc.saved;
+  } catch (e: any) {
+    await logError('jcScores.sync', 'UPSTREAM', truncate(String(e?.message || e), 300), '', '');
+  }
+  return out;
+}
+
+/* ------------------------------- AI call scores ------------------------------ */
+
+/** JustConnect's AI score of a call (Call scoring API guide), as kept on the CRM call (`aiScore`). */
+export interface JcCallScore {
+  id: string;
+  call: string;
+  scoredAt: string;
+  startedAt: string;
+  agent: { name: string; extension: string } | null;
+  department: string;
+  /** 0–100 after deductions; `beforeDeductions` is the weighted score before them. */
+  score: number;
+  beforeDeductions: number | null;
+  grade: string;
+  gradeLabel: string;
+  /** 0–100, reported apart from `score`; null when no call script is set. */
+  scriptAdherence: number | null;
+  criteria: Array<{ key: string; label: string; score: number | null; weight: number | null; why: string }>;
+  penalties: Array<{ key: string; label: string; points: number; quote: string; why: string }>;
+  summary: string;
+  coaching: string;
+}
+
+/** A number within 0..max, or null when absent (criteria use null for "did not apply"). */
+const scoreNum = (v: unknown, max: number): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n))) : null;
+};
+
+/** The score object as JustConnect sends it, bounded for storage. Null when the essentials are missing. */
+export function sanitizeJcScore(raw: any): JcCallScore | null {
+  const t = (v: unknown, n: number) => truncate(String(v ?? ''), n);
+  const id = t(raw?.id, 100);
+  const call = t(raw?.call, 100);
+  const scoredAt = t(raw?.scoredAt, 40);
+  const score = scoreNum(raw?.score, 100);
+  if (!id || !call || !scoredAt || score === null) return null;
+  return {
+    id, call, scoredAt,
+    startedAt: t(raw?.startedAt, 40),
+    agent: raw?.agent && (raw.agent.name || raw.agent.extension) ? { name: t(raw.agent.name, 120), extension: t(raw.agent.extension, 20) } : null,
+    department: t(raw?.department, 80),
+    score,
+    beforeDeductions: scoreNum(raw?.beforeDeductions, 100),
+    grade: t(raw?.grade, 30),
+    gradeLabel: t(raw?.gradeLabel, 40),
+    scriptAdherence: scoreNum(raw?.scriptAdherence, 100),
+    criteria: (Array.isArray(raw?.criteria) ? raw.criteria : []).slice(0, 25).map((c: any) => ({
+      key: t(c?.key, 40), label: t(c?.label, 80), score: scoreNum(c?.score, 10),
+      weight: c?.weight === null || c?.weight === undefined ? null : Number(c.weight) || 0, why: t(c?.why, 500),
+    })),
+    penalties: (Array.isArray(raw?.penalties) ? raw.penalties : []).slice(0, 10).map((p: any) => ({
+      key: t(p?.key, 40), label: t(p?.label, 80), points: Math.abs(Number(p?.points)) || 0, quote: t(p?.quote, 300), why: t(p?.why, 400),
+    })),
+    summary: t(raw?.summary, 1200),
+    coaching: t(raw?.coaching, 600),
+  };
+}
+
+/** Save a score onto its CRM call. A re-score arrives with the same id and a newer scoredAt — the newer one wins. */
+export async function attachJcScore(raw: any): Promise<{ attached: boolean; callId: string }> {
+  const s = sanitizeJcScore(raw);
+  if (!s) return { attached: false, callId: '' };
+  const c = await callsCol();
+  const existing = await c.findOne({ provider: PROVIDER, providerCallId: s.call }, { projection: { aiScore: 1 } });
+  if (!existing) return { attached: false, callId: '' };
+  const prev = existing.aiScore as JcCallScore | undefined;
+  if (!prev?.scoredAt || String(prev.scoredAt) < s.scoredAt) await c.updateOne({ _id: existing._id }, { $set: { aiScore: s } });
+  return { attached: true, callId: String(existing._id) };
+}
+
+/** A call_log.scored event or a catch-up item: attach — ingesting the call first when the score beat the call sync. */
+export async function handleJcScored(raw: any): Promise<{ attached: boolean; callId: string }> {
+  let r = await attachJcScore(raw);
+  if (!r.attached && raw?.call) {
+    try {
+      const one = await jc<any>(`/call-logs/${encodeURIComponent(String(raw.call))}`);
+      const call = (one?.call || one) as JcCall;
+      if (call?.id) {
+        await ingestJcCall(call);
+        r = await attachJcScore(raw);
+      }
+    } catch {
+      /* the call is gone upstream — nothing to attach to; the cursor moves on */
+    }
+  }
+  return r;
+}
+
+/**
+ * Catch up on scores (run with every call sync): everything scored since the saved cursor, oldest first. This is the
+ * safety net the guide requires — webhook deliveries retry only at 1/5/15 seconds, so a short outage loses events.
+ */
+export async function syncJcScores(opts: { deadline?: number } = {}): Promise<{ saved: number; skipped?: string }> {
+  const out = { saved: 0 };
+  if (!(await getSecret('JUSTCONNECT_API_KEY'))) return { ...out, skipped: 'not connected' };
+  const deadline = opts.deadline || Date.now() + 30_000;
+  const s = await settingsAll();
+  const since = s.jcScoresCursor || new Date(Date.now() - 3 * 86400000).toISOString();
+  let cursor = since;
+  try {
+    for (let page = 1; page <= 50 && Date.now() < deadline; page++) {
+      const r = await jc<{ items: any[]; hasMore: boolean }>(`/call-scores?scoredSince=${encodeURIComponent(since)}&limit=100&page=${page}`);
+      for (const item of r.items || []) {
+        if ((await handleJcScored(item)).attached) out.saved++;
+        const at = String(item?.scoredAt || '');
+        if (at && at > cursor) cursor = at;
+      }
+      if (!r.hasMore) break;
+    }
+  } catch (e) {
+    // 403: AI call scoring is not part of this account's plan — never fail the call sync over it
+    if (e instanceof JustConnectError && e.status === 403) return { ...out, skipped: 'no scoring' };
+    throw e;
+  }
+  if (cursor !== since) await settingSet('jcScoresCursor', cursor, 'System');
   return out;
 }
 
