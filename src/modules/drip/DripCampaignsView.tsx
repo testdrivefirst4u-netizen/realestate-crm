@@ -13,6 +13,8 @@ const errText = (scope: string, e: unknown) => toAppError(reportError(scope, e))
 const CHANNELS = { whatsapp: { label: 'WhatsApp', icon: MessageCircle }, email: { label: 'E-mail', icon: Mail }, task: { label: 'RM task', icon: UserCheck } } as const;
 type Channel = keyof typeof CHANNELS;
 const STATUS = { draft: { label: 'Draft', tone: 'muted' }, active: { label: 'Running', tone: 'sage' }, paused: { label: 'Paused', tone: 'amber' }, archived: { label: 'Archived', tone: 'muted' } } as const;
+/** The card's left accent, so a glance says which campaigns are live. */
+const ACCENT: Record<DripCampaignView['status'], string> = { active: 'border-l-[#1E9E5A]', paused: 'border-l-[#D97706]', draft: 'border-l-[#94A8B8]', archived: 'border-l-[#C6D4DF]' };
 // per-channel tint for the step timeline, and per-metric colour for the stat row
 const CH_COLOR: Record<Channel, { bg: string; fg: string }> = { whatsapp: { bg: '#E7F7EE', fg: '#0B7A43' }, email: { bg: '#E8F0FE', fg: '#1559C0' }, task: { bg: '#FFF4E0', fg: '#8A5A00' } };
 const STAT_COLOR: Record<string, string> = { 'In progress': '#2563EB', Finished: '#16A34A', Stopped: '#64748B', Sent: '#0B6BB0', Skipped: '#B45309', Failed: '#B42318' };
@@ -202,11 +204,12 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
   );
 };
 
-const TestWindow: React.FC<{ c: DripCampaignView; onClose: () => void; onDone: () => void }> = ({ c, onClose, onDone }) => {
+const TestWindow: React.FC<{ c: DripCampaignView; autoStart?: boolean; onClose: () => void; onDone: () => void }> = ({ c, autoStart, onClose, onDone }) => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [started, setStarted] = useState('');
   const [results, setResults] = useState<Array<{ step: number; channel: string; ok: boolean; message: string }> | null>(null);
   const has = (ch: string) => c.steps.some((s) => s.channel === ch);
   const run = async () => {
@@ -215,7 +218,18 @@ const TestWindow: React.FC<{ c: DripCampaignView; onClose: () => void; onDone: (
     try {
       const r = await api.drip.test({ id: c.id, phone, email });
       setResults(r.results);
-      if (r.passed) onDone();
+      if (r.passed) {
+        // Test & start: the passing test is the confirmation — the campaign goes live by itself
+        if (autoStart) {
+          try {
+            const s = await api.drip.setStatus(c.id, 'active');
+            setStarted(s.enrolled ? `Campaign started — ${s.enrolled} lead${s.enrolled === 1 ? '' : 's'} already at its stage joined.` : 'Campaign started — new leads that fit join as they arrive.');
+          } catch (e) {
+            setProblem(errText('drip.status', e));
+          }
+        }
+        onDone();
+      }
     } catch (e) {
       setProblem(errText('drip.test', e));
     } finally {
@@ -223,13 +237,15 @@ const TestWindow: React.FC<{ c: DripCampaignView; onClose: () => void; onDone: (
     }
   };
   return (
-    <Modal open onClose={onClose} title={`Test: ${c.name}`} width="sm" footer={<><Button variant="secondary" onClick={onClose}>Close</Button><Button variant="primary" loading={busy} icon={<Send size={13} />} onClick={() => void run()}>Send test</Button></>}>
+    <Modal open onClose={onClose} title={autoStart ? `Test & start: ${c.name}` : `Test: ${c.name}`} width="sm"
+      footer={<><Button variant="secondary" onClick={onClose}>{started ? 'Done' : 'Close'}</Button>{!started && <Button variant="primary" loading={busy} icon={<Send size={13} />} onClick={() => void run()}>{autoStart ? 'Send test & start' : 'Send test'}</Button>}</>}>
       <div className="space-y-3">
-        <p className="text-xs text-[#2B4A63]">Every message goes out now, one after another, with sample details. Use your own number and e-mail, because these are real messages.</p>
+        <p className="text-xs text-[#2B4A63]">Every message goes out now, one after another, with sample details. Use your own number and e-mail, because these are real messages.{autoStart ? ' Once the test passes, the campaign starts by itself.' : ''}</p>
         {problem && <InlineNotice tone="warning">{problem}</InlineNotice>}
         {has('whatsapp') && <Field label="Your WhatsApp number"><input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" /></Field>}
         {has('email') && <Field label="Your e-mail"><input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>}
         {results?.map((r) => <p key={r.step} className={cx('text-xs', r.ok ? 'text-[#137333]' : 'text-[#A50E0E]')}>Step {r.step}: {r.message}</p>)}
+        {started && <InlineNotice tone="success">{started}</InlineNotice>}
       </div>
     </Modal>
   );
@@ -324,7 +340,7 @@ export const DripCampaignsView: React.FC = () => {
   const [newTemplate, setNewTemplate] = useState(false);
   const [failed, setFailed] = useState('');
   const [editing, setEditing] = useState<Draft | null>(null);
-  const [testing, setTesting] = useState<DripCampaignView | null>(null);
+  const [testing, setTesting] = useState<{ c: DripCampaignView; autoStart?: boolean } | null>(null);
   const [activity, setActivity] = useState<{ c: DripCampaignView; data: DripActivity | null } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState('');
@@ -339,6 +355,8 @@ export const DripCampaignsView: React.FC = () => {
   useEffect(() => void load(), [load]);
 
   const setStatus = async (c: DripCampaignView, status: 'active' | 'paused' | 'archived') => {
+    // an untested campaign's Start opens the test window instead; a passing test starts it by itself
+    if (status === 'active' && !c.tested && c.steps.some((s) => s.channel !== 'task')) { setTesting({ c, autoStart: true }); return; }
     const asks = { active: `Start "${c.name}"? Leads already at its stage join now, and every new lead that fits will start getting real messages.`, paused: `Pause "${c.name}"? Nothing more goes out until you start it again.`, archived: `Archive "${c.name}"? Leads in it stop getting messages, and this can't be undone.` };
     if (!window.confirm(asks[status])) return;
     setBusy(c.id);
@@ -383,25 +401,73 @@ export const DripCampaignsView: React.FC = () => {
       </div>
       {failed && <InlineNotice tone="warning">{failed}</InlineNotice>}
       {!data && !failed && <p className="p-8 text-center text-xs text-[#5E778C]">Loading…</p>}
+      {/* the whole programme at a glance */}
+      {data && data.campaigns.some((c) => c.status !== 'archived') && (() => {
+        const live = data.campaigns.filter((c) => c.status !== 'archived');
+        const sum = (f: (c: DripCampaignView) => number) => live.reduce((a, c) => a + f(c), 0);
+        const tiles: Array<[string, number, string]> = [
+          ['Running campaigns', live.filter((c) => c.status === 'active').length, '#1E9E5A'],
+          ['Leads in progress', sum((c) => c.stats.running), '#0B6BB0'],
+          ['Messages sent', sum((c) => c.stats.sent), '#0B2A44'],
+          ['Failed', sum((c) => c.stats.failed), '#C0392B'],
+        ];
+        return (
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {tiles.map(([label, v, color]) => (
+              <div key={label} className="rounded-xl border border-[#E3EDF5] bg-white px-3 py-2.5 shadow-xs">
+                <dt className="text-[10.5px] font-medium uppercase tracking-wide text-[#8296A6]">{label}</dt>
+                <dd className="text-xl font-bold tabular-nums" style={{ color: v ? color : '#B6C6D4' }}>{v.toLocaleString('en-IN')}</dd>
+              </div>
+            ))}
+          </dl>
+        );
+      })()}
       {data && !data.campaigns.length && <EmptyState icon={<Send size={22} />} title="No campaigns yet" description="Create your first one. It starts as a draft, so nothing is sent until you test and start it." />}
-      {data?.campaigns.map((c) => (
-        <Card key={c.id} title={<span className="inline-flex flex-wrap items-center gap-2">{c.name}<Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge></span>}
-          subtitle={`${c.stages && c.stages.length ? `Starts at stage: ${c.stages.join(', ')}${c.sources.length ? ` (from ${c.sources.join(', ')})` : ''}` : c.onCall ? 'Starts after a call' : c.sources.length ? c.sources.join(', ') : 'All new leads'}${c.onCall && c.stages && c.stages.length ? ' · also after a call' : ''} · ${hourText(c.hoursFrom)} to ${hourText(c.hoursTo)} India time · up to ${c.dailyLimit} a day`}>
+      {data?.campaigns.map((c) => {
+        const needsTest = !c.tested && c.steps.some((s) => s.channel !== 'task');
+        const done = c.stats.finished + c.stats.stopped;
+        const pct = (n: number) => `${(n / Math.max(1, c.stats.entered)) * 100}%`;
+        return (
+        <Card key={c.id} className={cx('border-l-4', ACCENT[c.status])}
+          title={<span className="inline-flex flex-wrap items-center gap-2">
+            {c.status === 'active' && <span className="relative flex h-2.5 w-2.5 flex-none" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2FBF71] opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#1E9E5A]" /></span>}
+            {c.name}
+            <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
+            {c.status !== 'active' && needsTest && <Badge tone="amber">Needs a test</Badge>}
+          </span>}
+          subtitle={`${c.stages && c.stages.length ? `Starts at stage: ${c.stages.join(', ')}${c.sources.length ? ` (from ${c.sources.join(', ')})` : ''}` : c.onCall ? 'Starts after a call' : c.sources.length ? c.sources.join(', ') : 'All new leads'}${c.onCall && c.stages && c.stages.length ? ' · also after a call' : ''} · ${hourText(c.hoursFrom)} to ${hourText(c.hoursTo)} India time · up to ${c.dailyLimit} a day`}
+          actions={c.status === 'active'
+            ? <Button variant="secondary" size="sm" icon={<Pause size={13} />} loading={busy === c.id} onClick={() => void setStatus(c, 'paused')}>Pause</Button>
+            : <Button variant="primary" size="sm" icon={needsTest ? <Send size={13} /> : <Play size={13} />} loading={busy === c.id} onClick={() => void setStatus(c, 'active')}>{needsTest ? 'Test & start' : 'Start'}</Button>}>
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
             {c.steps.map((s, i) => {
               const Icon = CHANNELS[s.channel].icon;
               const col = CH_COLOR[s.channel];
+              const what = s.channel === 'whatsapp' ? s.template : s.channel === 'email' ? s.subject : s.taskName;
               return (
                 <div key={s.id || i} className="flex items-center gap-1">
                   {i > 0 && <ChevronRight size={14} className="text-[#B6C6D4]" aria-hidden="true" />}
-                  <span className="inline-flex items-center gap-2 rounded-xl border border-[#E3EDF5] bg-white px-2.5 py-1.5 shadow-[0_1px_1px_rgba(11,42,68,.04)]">
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-[#E3EDF5] bg-white px-2.5 py-1.5 shadow-[0_1px_1px_rgba(11,42,68,.04)]" title={what || undefined}>
                     <span className="grid h-6 w-6 flex-none place-items-center rounded-lg" style={{ background: col.bg, color: col.fg }}><Icon size={13} aria-hidden="true" /></span>
-                    <span className="leading-tight"><span className="block text-[11.5px] font-semibold text-[#0B2A44]">{CHANNELS[s.channel].label}</span><span className="block text-[10px] text-[#7E93A6]">{waitText(s.waitMinutes)}</span></span>
+                    <span className="leading-tight">
+                      <span className="block text-[11.5px] font-semibold text-[#0B2A44]">{i + 1}. {CHANNELS[s.channel].label}</span>
+                      <span className="block max-w-[150px] truncate text-[10px] text-[#7E93A6]">{s.waitMinutes ? waitText(s.waitMinutes) : 'Straight away'}{what ? ` · ${what}` : ''}</span>
+                    </span>
                   </span>
                 </div>
               );
             })}
           </div>
+          {c.stats.entered > 0 && (
+            <div className="mt-3">
+              <div className="flex h-2 overflow-hidden rounded-full bg-[#EEF4F9]" role="img" aria-label={`${done} of ${c.stats.entered} leads finished`}>
+                <div className="bg-[#1E9E5A]" style={{ width: pct(c.stats.finished) }} />
+                <div className="bg-[#0B6BB0]" style={{ width: pct(c.stats.running) }} />
+                <div className="bg-[#C6D4DF]" style={{ width: pct(c.stats.stopped) }} />
+              </div>
+              <p className="mt-1 text-[10.5px] text-[#5E778C]"><span className="font-semibold text-[#1E9E5A]">{c.stats.finished} finished</span> · <span className="font-semibold text-[#0B6BB0]">{c.stats.running} in progress</span>{c.stats.stopped ? ` · ${c.stats.stopped} stopped` : ''} — of {c.stats.entered} lead{c.stats.entered === 1 ? '' : 's'}</p>
+            </div>
+          )}
           <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#EEF4F9] bg-[#FAFCFE] p-3 sm:grid-cols-6">
             {([['In progress', c.stats.running], ['Finished', c.stats.finished], ['Stopped', c.stats.stopped], ['Sent', c.stats.sent], ['Skipped', c.stats.skipped], ['Failed', c.stats.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] font-medium uppercase tracking-wide text-[#8296A6]">{label}</dt><dd className="text-xl font-bold tabular-nums" style={{ color: v ? STAT_COLOR[label] : '#B6C6D4' }}>{v.toLocaleString('en-IN')}</dd></div>)}
           </dl>
@@ -414,23 +480,20 @@ export const DripCampaignsView: React.FC = () => {
               <p className="mt-1.5 text-[10.5px] text-[#5E778C]">Everything these leads did after joining, including after a call from an RM.</p>
             </div>
           )}
-          {c.status !== 'active' && !c.tested && c.steps.some((s) => s.channel !== 'task') && <p className="mt-2 text-[11px] text-[#8A5A00]">Send a test before starting this campaign.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Pencil size={12} />} onClick={() => setEditing(toDraft(c))}>Edit</Button>}
-            {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Send size={12} />} onClick={() => setTesting(c)}>Test</Button>}
-            {c.status === 'active'
-              ? <Button variant="secondary" size="xs" icon={<Pause size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'paused')}>Pause</Button>
-              : <Button variant="primary" size="xs" icon={<Play size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'active')}>Start</Button>}
+            {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Send size={12} />} onClick={() => setTesting({ c })}>Test</Button>}
             <Button variant="secondary" size="xs" icon={<Activity size={12} />} onClick={() => void openActivity(c)}>Activity</Button>
             <Button variant="secondary" size="xs" icon={<Trash2 size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'archived')}>Archive</Button>
           </div>
         </Card>
-      ))}
+        );
+      })}
       {newTemplate && <CreateTemplateModal onClose={() => setNewTemplate(false)} onSaved={() => { setNewTemplate(false); void load(); }} />}
       {data && <WhatsAppCard status={data.whatsapp} balance={data.whatsappBalance} />}
       {data?.mail && <MailCard mail={data.mail} ready={data.email.ready} onSaved={() => void load()} />}
       {editing && data && <Builder draft={editing} data={data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
-      {testing && <TestWindow c={testing} onClose={() => setTesting(null)} onDone={() => void load()} />}
+      {testing && <TestWindow c={testing.c} autoStart={testing.autoStart} onClose={() => setTesting(null)} onDone={() => void load()} />}
       {activity && (
         <Modal open onClose={() => setActivity(null)} title={`Activity: ${activity.c.name}`} width="lg" footer={<Button variant="secondary" onClick={() => setActivity(null)}>Close</Button>}>
           {activity.data === null ? <p className="p-6 text-center text-xs text-[#5E778C]">Loading…</p> : (
