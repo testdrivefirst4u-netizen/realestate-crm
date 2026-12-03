@@ -29,8 +29,6 @@ const PLAN: Array<{ name: string; stages: string[]; steps: DripStepInput[] }> = 
   { name: 'Hot close', stages: ['Hot'], steps: [wa(0, 'hot_close'), rmTask(60, 'Call {name} today — hot lead')] },
   { name: 'Re-engage', stages: ['Not Responding'], steps: [wa(0, 'reengage_checkin'), wa(3 * DAY, 'final_followup'), wa(27 * DAY, 'project_update'), wa(30 * DAY, 'price_update')] },
 ];
-/** The card's left accent, so a glance says which campaigns are live. */
-const ACCENT: Record<DripCampaignView['status'], string> = { active: 'border-l-[#1E9E5A]', paused: 'border-l-[#D97706]', draft: 'border-l-[#94A8B8]', archived: 'border-l-[#C6D4DF]' };
 // per-channel tint for the step timeline, and per-metric colour for the stat row
 const CH_COLOR: Record<Channel, { bg: string; fg: string }> = { whatsapp: { bg: '#E7F7EE', fg: '#0B7A43' }, email: { bg: '#E8F0FE', fg: '#1559C0' }, task: { bg: '#FFF4E0', fg: '#8A5A00' } };
 const STAT_COLOR: Record<string, string> = { 'In progress': '#2563EB', Finished: '#16A34A', Stopped: '#64748B', Sent: '#0B6BB0', Skipped: '#B45309', Failed: '#B42318' };
@@ -371,6 +369,7 @@ export const DripCampaignsView: React.FC = () => {
   useEffect(() => void load(), [load]);
 
   const [confirming, setConfirming] = useState<{ c: DripCampaignView; status: 'active' | 'paused' | 'archived' } | null>(null);
+  const [openId, setOpenId] = useState('');
   const setStatus = (c: DripCampaignView, status: 'active' | 'paused' | 'archived') => {
     // an untested campaign's Start opens the test window instead; a passing test starts it by itself
     if (status === 'active' && !c.tested && c.steps.some((s) => s.channel !== 'task')) { setTesting({ c, autoStart: true }); return; }
@@ -412,6 +411,101 @@ export const DripCampaignsView: React.FC = () => {
     }
   };
   const toDraft = (c: DripCampaignView): Draft => ({ id: c.id, name: c.name, sources: c.sources.join(', '), stages: (c.stages || []).join(', '), onCall: !!c.onCall, hoursFrom: c.hoursFrom, hoursTo: c.hoursTo, dailyLimit: c.dailyLimit, stopOnVisit: c.stopOnVisit, steps: c.steps });
+
+  /** The expanded detail of one campaign: its step flow, progress, numbers, results and secondary actions. */
+  const renderDetails = (c: DripCampaignView) => {
+    const done = c.stats.finished;
+    const pct = (n: number) => `${(n / Math.max(1, c.stats.entered)) * 100}%`;
+    return (
+      <div className="pt-3">
+        <p className="mb-2 text-[11px] text-[#5E778C]">{hourText(c.hoursFrom)} to {hourText(c.hoursTo)} India time · up to {c.dailyLimit} a day{c.sources.length ? ` · from ${c.sources.join(', ')}` : ''}{c.onCall ? ' · also starts after a call' : ''}</p>
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+          {c.steps.map((s, i) => {
+            const Icon = CHANNELS[s.channel].icon;
+            const col = CH_COLOR[s.channel];
+            const what = s.channel === 'whatsapp' ? s.template : s.channel === 'email' ? s.subject : s.taskName;
+            return (
+              <div key={s.id || i} className="flex items-center gap-1">
+                {i > 0 && <ChevronRight size={14} className="text-[#B6C6D4]" aria-hidden="true" />}
+                <span className="inline-flex items-center gap-2 rounded-xl border border-[#E3EDF5] bg-white px-2.5 py-1.5 shadow-[0_1px_1px_rgba(11,42,68,.04)]" title={what || undefined}>
+                  <span className="grid h-6 w-6 flex-none place-items-center rounded-lg" style={{ background: col.bg, color: col.fg }}><Icon size={13} aria-hidden="true" /></span>
+                  <span className="leading-tight">
+                    <span className="block text-[11.5px] font-semibold text-[#0B2A44]">{i + 1}. {CHANNELS[s.channel].label}</span>
+                    <span className="block max-w-[150px] truncate text-[10px] text-[#7E93A6]">{s.waitMinutes ? waitText(s.waitMinutes) : 'Straight away'}{what ? ` · ${what}` : ''}</span>
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {c.stats.entered > 0 && (
+          <div className="mt-3">
+            <div className="flex h-2 overflow-hidden rounded-full bg-[#EEF4F9]" role="img" aria-label={`${done} of ${c.stats.entered} leads finished`}>
+              <div className="bg-[#1E9E5A]" style={{ width: pct(c.stats.finished) }} />
+              <div className="bg-[#0B6BB0]" style={{ width: pct(c.stats.running) }} />
+              <div className="bg-[#C6D4DF]" style={{ width: pct(c.stats.stopped) }} />
+            </div>
+            <p className="mt-1 text-[10.5px] text-[#5E778C]"><span className="font-semibold text-[#1E9E5A]">{c.stats.finished} finished</span> · <span className="font-semibold text-[#0B6BB0]">{c.stats.running} in progress</span>{c.stats.stopped ? ` · ${c.stats.stopped} stopped` : ''} — of {c.stats.entered} lead{c.stats.entered === 1 ? '' : 's'}</p>
+          </div>
+        )}
+        <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#EEF4F9] bg-[#FAFCFE] p-3 sm:grid-cols-6">
+          {([['In progress', c.stats.running], ['Finished', c.stats.finished], ['Stopped', c.stats.stopped], ['Sent', c.stats.sent], ['Skipped', c.stats.skipped], ['Failed', c.stats.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] font-medium uppercase tracking-wide text-[#8296A6]">{label}</dt><dd className="text-xl font-bold tabular-nums" style={{ color: v ? STAT_COLOR[label] : '#B6C6D4' }}>{v.toLocaleString('en-IN')}</dd></div>)}
+        </dl>
+        {c.stats.entered > 0 && (
+          <div className="mt-3 rounded-lg bg-[#F7FBFE] border border-[#E3EDF5] px-3 py-2">
+            <p className="text-[11px] font-semibold text-[#0B2A44]">Results for these {c.stats.entered} lead{c.stats.entered === 1 ? '' : 's'}</p>
+            <dl className="mt-1.5 grid grid-cols-3 gap-2">
+              {([['Replied on WhatsApp', c.stats.replied], ['Site visits', c.stats.visits], ['Bookings', c.stats.bookings]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-sm font-bold text-[#0B2A44] tabular-nums">{v} <span className="text-[11px] font-normal text-[#5E778C]">{Math.round((v / c.stats.entered) * 100)}%</span></dd></div>)}
+            </dl>
+            <p className="mt-1.5 text-[10.5px] text-[#5E778C]">Everything these leads did after joining, including after a call from an RM.</p>
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Pencil size={12} />} onClick={() => setEditing(toDraft(c))}>Edit</Button>}
+          {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Send size={12} />} onClick={() => setTesting({ c })}>Test</Button>}
+          <Button variant="secondary" size="xs" icon={<Activity size={12} />} onClick={() => void openActivity(c)}>Activity</Button>
+          <Button variant="secondary" size="xs" icon={<Trash2 size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'archived')}>Archive</Button>
+        </div>
+      </div>
+    );
+  };
+
+  /** One campaign as a compact row in the journey — tap to expand its details in place. */
+  const renderRow = (c: DripCampaignView, handover: boolean) => {
+    const needsTest = !c.tested && c.steps.some((s) => s.channel !== 'task');
+    const open = openId === c.id;
+    const trigger = c.stages && c.stages.length ? `Stage: ${c.stages.join(', ')}` : c.onCall ? 'After a call' : c.sources.length ? c.sources.join(', ') : 'All new leads';
+    return (
+      <React.Fragment key={c.id}>
+        {handover && <div className="my-1 ml-5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#9CB0C0]"><ArrowDown size={11} aria-hidden="true" /> hands over when the lead moves on</div>}
+        <div className={cx('rounded-xl border', open ? 'border-[#B9D4EA] bg-[#FBFDFF]' : 'border-[#E3EDF5] bg-white')}>
+          <div className="flex items-center gap-2.5 px-3 py-2.5">
+            {c.status === 'active'
+              ? <span className="relative flex h-2.5 w-2.5 flex-none" aria-label="Running" role="img"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2FBF71] opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#1E9E5A]" /></span>
+              : <span className={cx('h-2.5 w-2.5 flex-none rounded-full', c.status === 'paused' ? 'bg-[#D97706]' : 'bg-[#C6D4DF]')} aria-hidden="true" />}
+            <button type="button" onClick={() => setOpenId(open ? '' : c.id)} className="min-w-0 flex-1 text-left" aria-expanded={open}>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <b className="truncate text-[13.5px] text-[#0B2A44]">{c.name}</b>
+                <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
+                {c.status !== 'active' && needsTest && <Badge tone="amber">Needs a test</Badge>}
+              </span>
+              <span className="mt-0.5 block truncate text-[11px] text-[#5E778C]">{trigger} · {c.steps.length} step{c.steps.length === 1 ? '' : 's'}</span>
+            </button>
+            <span className="hidden flex-none items-center gap-3 text-[11px] tabular-nums text-[#5E778C] sm:flex">
+              <span><b className="text-[#0B6BB0]">{c.stats.running}</b> in progress</span>
+              <span><b className="text-[#0B2A44]">{c.stats.sent}</b> sent</span>
+              {c.stats.failed > 0 && <span className="font-semibold text-[#C0392B]">{c.stats.failed} failed</span>}
+            </span>
+            {c.status === 'active'
+              ? <Button variant="secondary" size="xs" icon={<Pause size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'paused')}>Pause</Button>
+              : <Button variant="primary" size="xs" icon={needsTest ? <Send size={12} /> : <Play size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'active')}>{needsTest ? 'Test & start' : 'Start'}</Button>}
+            <button type="button" onClick={() => setOpenId(open ? '' : c.id)} className="rounded p-1 text-[#8AA0B2] hover:bg-[#F2F7FB]" aria-label={open ? 'Collapse' : 'Expand'}><ChevronRight size={15} className={cx('transition-transform', open && 'rotate-90')} aria-hidden="true" /></button>
+          </div>
+          {open && <div className="border-t border-[#EEF3F7] px-3 pb-3">{renderDetails(c)}</div>}
+        </div>
+      </React.Fragment>
+    );
+  };
 
   /** Creates the Stage Message Map's five campaigns as drafts (skipping names that already exist). Nothing is sent. */
   const addPlan = async () => {
@@ -466,72 +560,25 @@ export const DripCampaignsView: React.FC = () => {
         );
       })()}
       {data && !data.campaigns.length && <EmptyState icon={<Send size={22} />} title="No campaigns yet" description="Create your first one. It starts as a draft, so nothing is sent until you test and start it." />}
-      {data?.campaigns.map((c) => {
-        const needsTest = !c.tested && c.steps.some((s) => s.channel !== 'task');
-        const done = c.stats.finished + c.stats.stopped;
-        const pct = (n: number) => `${(n / Math.max(1, c.stats.entered)) * 100}%`;
-        return (
-        <Card key={c.id} className={cx('border-l-4', ACCENT[c.status])}
-          title={<span className="inline-flex flex-wrap items-center gap-2">
-            {c.status === 'active' && <span className="relative flex h-2.5 w-2.5 flex-none" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2FBF71] opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#1E9E5A]" /></span>}
-            {c.name}
-            <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
-            {c.status !== 'active' && needsTest && <Badge tone="amber">Needs a test</Badge>}
-          </span>}
-          subtitle={`${c.stages && c.stages.length ? `Starts at stage: ${c.stages.join(', ')}${c.sources.length ? ` (from ${c.sources.join(', ')})` : ''}` : c.onCall ? 'Starts after a call' : c.sources.length ? c.sources.join(', ') : 'All new leads'}${c.onCall && c.stages && c.stages.length ? ' · also after a call' : ''} · ${hourText(c.hoursFrom)} to ${hourText(c.hoursTo)} India time · up to ${c.dailyLimit} a day`}
-          actions={c.status === 'active'
-            ? <Button variant="secondary" size="sm" icon={<Pause size={13} />} loading={busy === c.id} onClick={() => void setStatus(c, 'paused')}>Pause</Button>
-            : <Button variant="primary" size="sm" icon={needsTest ? <Send size={13} /> : <Play size={13} />} loading={busy === c.id} onClick={() => void setStatus(c, 'active')}>{needsTest ? 'Test & start' : 'Start'}</Button>}>
-          <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-            {c.steps.map((s, i) => {
-              const Icon = CHANNELS[s.channel].icon;
-              const col = CH_COLOR[s.channel];
-              const what = s.channel === 'whatsapp' ? s.template : s.channel === 'email' ? s.subject : s.taskName;
-              return (
-                <div key={s.id || i} className="flex items-center gap-1">
-                  {i > 0 && <ChevronRight size={14} className="text-[#B6C6D4]" aria-hidden="true" />}
-                  <span className="inline-flex items-center gap-2 rounded-xl border border-[#E3EDF5] bg-white px-2.5 py-1.5 shadow-[0_1px_1px_rgba(11,42,68,.04)]" title={what || undefined}>
-                    <span className="grid h-6 w-6 flex-none place-items-center rounded-lg" style={{ background: col.bg, color: col.fg }}><Icon size={13} aria-hidden="true" /></span>
-                    <span className="leading-tight">
-                      <span className="block text-[11.5px] font-semibold text-[#0B2A44]">{i + 1}. {CHANNELS[s.channel].label}</span>
-                      <span className="block max-w-[150px] truncate text-[10px] text-[#7E93A6]">{s.waitMinutes ? waitText(s.waitMinutes) : 'Straight away'}{what ? ` · ${what}` : ''}</span>
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          {c.stats.entered > 0 && (
-            <div className="mt-3">
-              <div className="flex h-2 overflow-hidden rounded-full bg-[#EEF4F9]" role="img" aria-label={`${done} of ${c.stats.entered} leads finished`}>
-                <div className="bg-[#1E9E5A]" style={{ width: pct(c.stats.finished) }} />
-                <div className="bg-[#0B6BB0]" style={{ width: pct(c.stats.running) }} />
-                <div className="bg-[#C6D4DF]" style={{ width: pct(c.stats.stopped) }} />
-              </div>
-              <p className="mt-1 text-[10.5px] text-[#5E778C]"><span className="font-semibold text-[#1E9E5A]">{c.stats.finished} finished</span> · <span className="font-semibold text-[#0B6BB0]">{c.stats.running} in progress</span>{c.stats.stopped ? ` · ${c.stats.stopped} stopped` : ''} — of {c.stats.entered} lead{c.stats.entered === 1 ? '' : 's'}</p>
+      {data && data.campaigns.length > 0 && (() => {
+        const live = data.campaigns.filter((c) => c.status !== 'archived');
+        const stageIdx = (c: DripCampaignView) => Math.min(...(c.stages || []).map((s) => { const i = (data.stageOptions || []).findIndex((o) => o.toLowerCase() === s.toLowerCase()); return i < 0 ? 900 : i; }), 950);
+        const journey = live.filter((c) => (c.stages || []).length > 0).sort((a, b) => stageIdx(a) - stageIdx(b));
+        const others = live.filter((c) => !(c.stages || []).length);
+        const group = (label: string, hint: string, rows: DripCampaignView[], handover: boolean) => rows.length > 0 && (
+          <Card key={label} title={label} subtitle={hint}>
+            <div className="flex flex-col">
+              {rows.map((c, i) => renderRow(c, i > 0 && handover))}
             </div>
-          )}
-          <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#EEF4F9] bg-[#FAFCFE] p-3 sm:grid-cols-6">
-            {([['In progress', c.stats.running], ['Finished', c.stats.finished], ['Stopped', c.stats.stopped], ['Sent', c.stats.sent], ['Skipped', c.stats.skipped], ['Failed', c.stats.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] font-medium uppercase tracking-wide text-[#8296A6]">{label}</dt><dd className="text-xl font-bold tabular-nums" style={{ color: v ? STAT_COLOR[label] : '#B6C6D4' }}>{v.toLocaleString('en-IN')}</dd></div>)}
-          </dl>
-          {c.stats.entered > 0 && (
-            <div className="mt-3 rounded-lg bg-[#F7FBFE] border border-[#E3EDF5] px-3 py-2">
-              <p className="text-[11px] font-semibold text-[#0B2A44]">Results for these {c.stats.entered} lead{c.stats.entered === 1 ? '' : 's'}</p>
-              <dl className="mt-1.5 grid grid-cols-3 gap-2">
-                {([['Replied on WhatsApp', c.stats.replied], ['Site visits', c.stats.visits], ['Bookings', c.stats.bookings]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-sm font-bold text-[#0B2A44] tabular-nums">{v} <span className="text-[11px] font-normal text-[#5E778C]">{Math.round((v / c.stats.entered) * 100)}%</span></dd></div>)}
-              </dl>
-              <p className="mt-1.5 text-[10.5px] text-[#5E778C]">Everything these leads did after joining, including after a call from an RM.</p>
-            </div>
-          )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Pencil size={12} />} onClick={() => setEditing(toDraft(c))}>Edit</Button>}
-            {c.status !== 'active' && <Button variant="secondary" size="xs" icon={<Send size={12} />} onClick={() => setTesting({ c })}>Test</Button>}
-            <Button variant="secondary" size="xs" icon={<Activity size={12} />} onClick={() => void openActivity(c)}>Activity</Button>
-            <Button variant="secondary" size="xs" icon={<Trash2 size={12} />} loading={busy === c.id} onClick={() => void setStatus(c, 'archived')}>Archive</Button>
-          </div>
-        </Card>
+          </Card>
         );
-      })}
+        return (
+          <>
+            {group('Lead journey', 'One flow, in pipeline order: when a lead reaches a stage, that row takes over from the one before. Tap a row for its details.', journey, true)}
+            {group('Other campaigns', 'New-lead and after-call campaigns.', others, false)}
+          </>
+        );
+      })()}
       {newTemplate && <CreateTemplateModal onClose={() => setNewTemplate(false)} onSaved={() => { setNewTemplate(false); void load(); }} />}
       {data && <WhatsAppCard status={data.whatsapp} balance={data.whatsappBalance} />}
       {data?.mail && <MailCard mail={data.mail} ready={data.email.ready} onSaved={() => void load()} />}
