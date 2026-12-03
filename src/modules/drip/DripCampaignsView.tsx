@@ -3,7 +3,7 @@
  * e-mail or an RM task, for new leads. A campaign starts as a draft and needs a test send before it can run.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowDown, ChevronRight, FileText, Mail, MessageCircle, Pause, Pencil, Play, Plus, Send, Settings2, Trash2, UserCheck } from 'lucide-react';
+import { Activity, ArrowDown, ChevronRight, FileText, Mail, MessageCircle, Pause, Pencil, Play, Plus, Route, Send, Settings2, Trash2, UserCheck } from 'lucide-react';
 import { api, type DripActivity, type DripCampaignView, type DripOverview, type DripStepInput, type DripTemplate } from '../../core/api';
 import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
@@ -13,6 +13,22 @@ const errText = (scope: string, e: unknown) => toAppError(reportError(scope, e))
 const CHANNELS = { whatsapp: { label: 'WhatsApp', icon: MessageCircle }, email: { label: 'E-mail', icon: Mail }, task: { label: 'RM task', icon: UserCheck } } as const;
 type Channel = keyof typeof CHANNELS;
 const STATUS = { draft: { label: 'Draft', tone: 'muted' }, active: { label: 'Running', tone: 'sage' }, paused: { label: 'Paused', tone: 'amber' }, archived: { label: 'Archived', tone: 'muted' } } as const;
+
+/**
+ * The recommended stage journey (see the Stage Message Map): one small campaign per milestone, chained by the
+ * stage handover. "Add recommended plan" creates the missing ones as drafts; the templates are suggested names —
+ * each campaign is edited to a real approved template before its test.
+ */
+const DAY = 1440;
+const wa = (waitMinutes: number, template: string, params: string[] = ['{name}']): DripStepInput => ({ id: '', channel: 'whatsapp', waitMinutes, template, params, subject: '', body: '', taskName: '', attachments: [] });
+const rmTask = (waitMinutes: number, taskName: string): DripStepInput => ({ id: '', channel: 'task', waitMinutes, template: '', params: [], subject: '', body: '', taskName, attachments: [] });
+const PLAN: Array<{ name: string; stages: string[]; steps: DripStepInput[] }> = [
+  { name: 'Welcome series', stages: ['New'], steps: [wa(0, 'welcome_intro', ['{name}', '{rm}']), wa(2 * DAY, 'project_brochure'), rmTask(4 * DAY, 'Call {name} — no reply to the welcome yet')] },
+  { name: 'Qualified push', stages: ['Qualified'], steps: [wa(0, 'qualified_options', ['{name}', '{rm}']), rmTask(2 * DAY, 'Fix the visit date with {name}')] },
+  { name: 'Warm nurture', stages: ['Warm'], steps: [wa(0, 'warm_nurture'), wa(3 * DAY, 'visit_invite')] },
+  { name: 'Hot close', stages: ['Hot'], steps: [wa(0, 'hot_close'), rmTask(60, 'Call {name} today — hot lead')] },
+  { name: 'Re-engage', stages: ['Not Responding'], steps: [wa(0, 'reengage_checkin'), wa(3 * DAY, 'final_followup'), wa(27 * DAY, 'project_update'), wa(30 * DAY, 'price_update')] },
+];
 /** The card's left accent, so a glance says which campaigns are live. */
 const ACCENT: Record<DripCampaignView['status'], string> = { active: 'border-l-[#1E9E5A]', paused: 'border-l-[#D97706]', draft: 'border-l-[#94A8B8]', archived: 'border-l-[#C6D4DF]' };
 // per-channel tint for the step timeline, and per-metric colour for the stat row
@@ -397,10 +413,32 @@ export const DripCampaignsView: React.FC = () => {
   };
   const toDraft = (c: DripCampaignView): Draft => ({ id: c.id, name: c.name, sources: c.sources.join(', '), stages: (c.stages || []).join(', '), onCall: !!c.onCall, hoursFrom: c.hoursFrom, hoursTo: c.hoursTo, dailyLimit: c.dailyLimit, stopOnVisit: c.stopOnVisit, steps: c.steps });
 
+  /** Creates the Stage Message Map's five campaigns as drafts (skipping names that already exist). Nothing is sent. */
+  const addPlan = async () => {
+    if (!data) return;
+    const have = new Set(data.campaigns.filter((c) => c.status !== 'archived').map((c) => c.name.toLowerCase()));
+    setBusy('plan');
+    try {
+      let added = 0;
+      for (const p of PLAN) {
+        if (have.has(p.name.toLowerCase())) continue;
+        await api.drip.save({ name: p.name, sources: [], stages: p.stages, onCall: false, hoursFrom: 10, hoursTo: 20, dailyLimit: 200, stopOnVisit: true, steps: p.steps });
+        added++;
+      }
+      toast(added ? 'Plan added as drafts' : 'Already there', added ? `${added} draft campaign${added === 1 ? '' : 's'} created. Open each, pick a real approved template for its WhatsApp steps, then Test & start — nothing sends until then.` : 'All five campaigns of the plan already exist.', 'success');
+      await load();
+    } catch (e) {
+      toast('Could not add the plan', errText('drip.plan', e), 'alert');
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-[#5E778C]">A series of messages new leads get over time, on WhatsApp, by e-mail, or as reminders for the RM.</p>
+        <Button variant="secondary" size="sm" icon={<Route size={14} />} disabled={!data} loading={busy === 'plan'} onClick={() => void addPlan()} title="Creates the five stage campaigns of the recommended journey as drafts — nothing is sent">Add recommended plan</Button>
         <Button variant="secondary" size="sm" icon={<MessageCircle size={14} />} disabled={!data} onClick={() => setNewTemplate(true)}>New WhatsApp template</Button>
         <Button variant="primary" size="sm" icon={<Plus size={14} />} disabled={!data} onClick={() => setEditing(blank())}>New campaign</Button>
       </div>
