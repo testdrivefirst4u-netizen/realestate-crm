@@ -320,6 +320,12 @@ async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean; call
     if (phoneLast10.length === 10 && await e.findOne({ phoneLast10, status: 'active' }, { projection: { _id: 1 } })) return '';
     await e.insertOne({ _id: `${fit._id}:${leadId}`, campaignId: fit._id, leadId, phoneLast10, email, stepIndex: 0, nextAt: new Date(now.getTime() + fit.steps[0].waitMinutes * 60000), status: 'active', stopReason: '', enrolledAt: now, attempts: 0, sendingStep: '', updatedAt: now });
     await addTimeline(leadId, 'drip_started', `Drip campaign started: ${fit.name}`, '', 'System');
+    // a first step with no wait goes out right after this response, not at the next cron minute
+    if (!fit.steps[0].waitMinutes) {
+      const t = currentTenant();
+      const kick = () => (t ? runWithTenant(t, () => runDripDue(new Date(), Date.now() + 20_000)) : runDripDue(new Date(), Date.now() + 20_000)).catch(() => undefined);
+      try { after(kick); } catch { /* outside a request (tests): the cron pass sends it */ }
+    }
     return fit._id;
   } catch (err: any) {
     if (err?.code !== 11000) console.error('[drip:enroll]', err?.message);
