@@ -132,7 +132,21 @@ export interface WhatsappCreditsCompany {
 }
 /** A company that can send on WhatsApp direct but has no credits cap — if its number is on BroaddCast's card, its usage lands on that card uncapped. */
 export interface WhatsappRiskCompany { companyId: string; name: string; platformCard: boolean }
-export interface WhatsappCreditsOverview { month: string; thisMonth: string; pricing: WhatsappPricingView; companies: WhatsappCreditsCompany[]; risks: WhatsappRiskCompany[]; totals: { balance: number; added: number; used: number; metaCost: number; margin: number; messages: number } }
+/** One row of the onboarding panel: every WhatsApp-direct company's billing state, in one place. */
+export interface WhatsappSetupCompany {
+  companyId: string;
+  name: string;
+  /** Their WhatsApp is connected (Embedded Signup done). */
+  connected: boolean;
+  /** Their WhatsApp Business Account id — '' until connected. The attach-card page needs it. */
+  wabaId: string;
+  displayPhone: string;
+  platformCard: boolean;
+  creditsOn: boolean;
+  /** ₹ available (balance − held) when the wallet is on; null otherwise. */
+  balance: number | null;
+}
+export interface WhatsappCreditsOverview { month: string; thisMonth: string; pricing: WhatsappPricingView; companies: WhatsappCreditsCompany[]; risks: WhatsappRiskCompany[]; setup: WhatsappSetupCompany[]; totals: { balance: number; added: number; used: number; metaCost: number; margin: number; messages: number } }
 
 /** Billing (super admin): subscriptions and invoices kept by hand until a payment gateway is connected. */
 export interface BillingSubscription {
@@ -295,7 +309,7 @@ export interface PlatformActions extends PlatformLeadSourceActions, PlatformShee
     res: { company: CompanyDetail; adminTemporaryPassword?: string };
   };
   updateCompany: {
-    req: { id: string; patch: Partial<Pick<CompanyDetail, 'name' | 'plan' | 'sector' | 'maxUsers' | 'features' | 'logo' | 'tagline' | 'contactName' | 'contactEmail' | 'contactPhone' | 'notes'>> };
+    req: { id: string; patch: Partial<Pick<CompanyDetail, 'name' | 'plan' | 'sector' | 'maxUsers' | 'logo' | 'tagline' | 'contactName' | 'contactEmail' | 'contactPhone' | 'notes'>> & { features?: Partial<TenantFeatures> } };
     res: CompanyDetail;
   };
   setCompanyStatus: { req: { id: string; status: 'Active' | 'Suspended'; reason?: string }; res: CompanyDetail };

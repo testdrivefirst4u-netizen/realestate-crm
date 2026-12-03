@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Plus, RefreshCw, Wallet } from 'lucide-react';
-import type { WhatsappCreditsCompany, WhatsappPricingView } from '@/server/platform/contract';
+import { AlertTriangle, CreditCard, ExternalLink, Plus, RefreshCw, Wallet } from 'lucide-react';
+import type { WhatsappCreditsCompany, WhatsappPricingView, WhatsappSetupCompany } from '@/server/platform/contract';
 import { call, errorMessage, useResource } from '../../_lib/api';
 import { Modal } from '../../_components/Modal';
 import { useToast } from '../../_components/Toast';
@@ -108,6 +108,63 @@ function PricingCard({ pricing, onSaved }: { pricing: WhatsappPricingView; onSav
   );
 }
 
+/** How each client's messages are paid: resold on BroaddCast's card behind the wallet, or billed by Meta to the client. */
+function SetupPanel({ rows, onChanged }: { rows: WhatsappSetupCompany[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState('');
+  const mode = (s: WhatsappSetupCompany) => (s.platformCard && s.creditsOn ? 'resell' : !s.platformCard && !s.creditsOn ? 'client' : 'mixed');
+  const setMode = async (s: WhatsappSetupCompany, m: 'resell' | 'client') => {
+    setBusy(s.companyId);
+    try {
+      await call('updateCompany', { id: s.companyId, patch: { features: m === 'resell' ? { whatsappCredits: true, whatsappPlatformCard: true } : { whatsappCredits: false, whatsappPlatformCard: false } } });
+      toast(m === 'resell' ? `${s.name} is on resell: it can only send with wallet credits. Attach your card on Meta's page and add their first credits.` : `${s.name} now pays Meta directly from the card on its own WhatsApp account.`, 'success');
+      onChanged();
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  const seg = (on: boolean) => cx('rounded-full border px-2.5 py-1 text-[12px] font-semibold', on ? 'border-[#0B6BB0] bg-[#E8F2FB] text-[#0B5E9C]' : 'border-[#C4D6E6] bg-white text-[#5E778C] hover:bg-[#F2F7FB]');
+  return (
+    <Card className="mb-5">
+      <CardHeader title="Client WhatsApp setup — one place" description="Every company on WhatsApp direct. Pick who pays for messages; a resell company can only send while its wallet has credits, so your card is never open-ended." />
+      <Table label="WhatsApp setup">
+        <thead><tr><th className={th}>Company</th><th className={th}>WhatsApp</th><th className={th}>Who pays Meta</th><th className={th}>Wallet</th><th className={th}><span className="sr-only">Card</span></th></tr></thead>
+        <tbody className="divide-y divide-[#E3EDF5]">
+          {rows.map((s) => (
+            <tr key={s.companyId}>
+              <td className={td}><span className="font-semibold text-[#0A1F33]">{s.name}</span></td>
+              <td className={td}>{s.connected ? <span className="tabular-nums">{s.displayPhone || 'Connected'}</span> : <span className="text-[#93370D]">Not connected yet</span>}</td>
+              <td className={td}>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <button type="button" disabled={busy === s.companyId} className={seg(mode(s) === 'resell')} onClick={() => void setMode(s, 'resell')}>Resell — your card + wallet</button>
+                  <button type="button" disabled={busy === s.companyId} className={seg(mode(s) === 'client')} onClick={() => void setMode(s, 'client')}>Client pays Meta</button>
+                </span>
+                {mode(s) === 'mixed' && <span className="mt-1 block text-[12px] text-[#93370D]">Mixed switches — pick a mode to make it consistent.</span>}
+              </td>
+              <td className={cx(td, 'tabular-nums')}>
+                {s.creditsOn ? (s.balance !== null ? <span className={cx('font-semibold', s.balance <= 0 && 'text-[#B42318]')}>{rupees(s.balance)}</span> : 'On') : <span className="text-[#5E778C]">Off</span>}
+                {s.platformCard && !s.creditsOn && <span className="block text-[12px] font-semibold text-[#B42318]">Blocked from sending</span>}
+              </td>
+              <td className={td}>
+                {s.platformCard && s.connected && s.wabaId && (
+                  <a href={`https://business.facebook.com/wa/manage/billing/?waba_id=${encodeURIComponent(s.wabaId)}`} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0B5E9C] hover:underline">
+                    <CreditCard className="h-4 w-4" aria-hidden /> Attach your card <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                  </a>
+                )}
+                {s.platformCard && !s.connected && <span className="text-[12px] text-[#5E778C]">Card attach appears once they connect.</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <p className="px-5 pb-4 pt-2 text-[12px] text-[#5E778C]">Onboarding a resell client: set <b>Resell</b> here (even before they connect) → they connect WhatsApp in their CRM → open <b>Attach your card</b> and add BroaddCast's card on Meta's page (Meta has no API for this step) → <b>Add credits</b> below once they pay you. They cannot send a single message until the credits exist.</p>
+    </Card>
+  );
+}
+
 export function WhatsappCreditsClient() {
   const [month, setMonth] = useState('');
   const data = useResource(() => call('whatsappCreditsOverview', month ? { month } : {}), [month]);
@@ -130,6 +187,7 @@ export function WhatsappCreditsClient() {
         </span>} />
       <ErrorBox message={data.error} onRetry={data.reload} className="mb-4" />
 
+      {d && d.setup.length > 0 && <SetupPanel rows={d.setup} onChanged={data.reload} />}
       {d && d.risks.length > 0 && (
         <Card className="mb-5 border-[#F5C8C3] bg-[#FEF4F3] p-4">
           <div className="flex items-start gap-2.5">

@@ -5,9 +5,10 @@
 import { fail } from '../core/errors';
 import { runWithTenant } from '../core/tenant';
 import { dateKey, str, truncate } from '../core/utils';
+import { connection } from '../modules/whatsappDirect';
 import { addCreditEntry, CATEGORIES, getPricing, monthOf, monthSummary, setPricing, toRupees, toUnits, type WhatsappPricing } from '../modules/whatsappCredits';
 import { mapLimit, platformAudit, type SaCtx } from './base';
-import type { PlatformActions, WhatsappCreditsOverview, WhatsappCreditsCompany, WhatsappRiskCompany } from './contract';
+import type { PlatformActions, WhatsappCreditsOverview, WhatsappCreditsCompany, WhatsappRiskCompany, WhatsappSetupCompany } from './contract';
 import { getTenantById, listActiveTenants } from './registry';
 
 type Req<K extends keyof PlatformActions> = PlatformActions[K]['req'];
@@ -34,9 +35,22 @@ export async function whatsappCreditsOverview(d: Req<'whatsappCreditsOverview'>,
     };
   }));
   companies.sort((a, b) => a.name.localeCompare(b.name));
+  // the onboarding panel: every WhatsApp-direct company's billing state in one place (connection + mode + wallet)
+  const byId = new Map(companies.map((c) => [c.companyId, c]));
+  const setup: WhatsappSetupCompany[] = await mapLimit(active.filter((t) => (t.features as any)?.whatsappDirect), 5, (t) => runWithTenant(t, async (): Promise<WhatsappSetupCompany> => {
+    const conn = await connection().catch(() => null);
+    const wallet = byId.get(t.id);
+    return {
+      companyId: t.id, name: t.name,
+      connected: !!conn, wabaId: str(conn?.wabaId), displayPhone: str(conn?.displayPhone),
+      platformCard: !!(t.features as any)?.whatsappPlatformCard, creditsOn: !!(t.features as any)?.whatsappCredits,
+      balance: wallet ? Math.round((wallet.balance - wallet.held) * 100) / 100 : null,
+    };
+  }));
+  setup.sort((a, b) => Number(b.platformCard) - Number(a.platformCard) || a.name.localeCompare(b.name));
   const add = (f: (c: WhatsappCreditsCompany) => number) => Math.round(companies.reduce((t, c) => t + f(c), 0) * 10000) / 10000;
   return {
-    month, thisMonth: dateKey(now).slice(0, 7), pricing, companies, risks,
+    month, thisMonth: dateKey(now).slice(0, 7), pricing, companies, risks, setup,
     totals: { balance: add((c) => c.balance), added: add((c) => c.addedMonth), used: add((c) => c.usedMonth), metaCost: add((c) => c.metaCostMonth), margin: add((c) => c.marginMonth), messages: add((c) => c.messages) },
   };
 }
