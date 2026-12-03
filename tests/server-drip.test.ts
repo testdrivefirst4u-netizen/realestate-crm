@@ -503,6 +503,20 @@ describe('starting a stage campaign', () => {
     expect(await inCo(async () => (await col<any>('dripEnrollments')).countDocuments({}))).toBe(2);
   });
 
+  it('"All new leads" typed into the sources box is no filter — saved clean, and an old campaign carrying it still takes every lead', async () => {
+    const { id } = await inCo(() => saveDripCampaign({ name: 'Everyone', steps: [WA], stages: ['New'], sources: ['All new leads'] }, ctx));
+    expect((await inCo(async () => (await col<any>('dripCampaigns')).findOne({ _id: id })))!.sources).toEqual([]);
+    // a campaign saved by an older build still carries the pseudo source: matching must ignore it
+    await inCo(async () => (await col<any>('dripCampaigns')).updateOne({ _id: id }, { $set: { sources: ['All new leads'] } }));
+    const a = await newLead();
+    await inCo(() => testDripCampaign({ id, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    const r = await inCo(() => setDripStatus({ id, status: 'active' }, ctx));
+    expect(r.enrolled).toBe(1); // the backfill took the existing lead despite the pseudo source
+    expect(await enrollment(a)).toMatchObject({ status: 'active' });
+    const b = await newLead(); // and a brand-new lead joins too
+    expect(await enrollment(b)).toMatchObject({ status: 'active' });
+  });
+
   it('respects the source filter and leaves leads at other stages alone', async () => {
     const web = await newLead({ 'Enquiry Source': 'Website' });
     const fb = await newLead(); // Facebook

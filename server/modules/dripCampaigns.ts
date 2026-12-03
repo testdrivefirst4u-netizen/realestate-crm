@@ -63,6 +63,10 @@ const last10 = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
 const cleanEmail = (v: unknown) => String(v ?? '').trim().toLowerCase();
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const dayOf = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+/** "All", "All new leads", "All sources" typed into the sources box mean "no filter", not a source with that name. */
+const PSEUDO_SOURCE = /^(all|any)([\s_-]*(new)?[\s_-]*(leads?|sources?))?$/i;
+/** The campaign's real source filter: pseudo entries dropped, so a campaign saved with them still takes every lead. */
+const sourceFilter = (c: Pick<DripCampaign, 'sources'>) => (c.sources || []).filter((s) => !PSEUDO_SOURCE.test(String(s).trim()));
 
 /* ------------------------------ campaigns --------------------------------- */
 
@@ -99,7 +103,7 @@ function readCampaign(d: any) {
   if (!Number.isInteger(hoursFrom) || !Number.isInteger(hoursTo) || hoursFrom < 0 || hoursTo > 24 || hoursFrom >= hoursTo) throw bad('Choose sending hours where the start is before the end.');
   const dailyLimit = Number(d?.dailyLimit ?? 200);
   if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 2000) throw bad('The daily limit is 1 to 2,000 messages.');
-  const sources = [...new Set((Array.isArray(d?.sources) ? d.sources : []).map((s: unknown) => String(s).trim()).filter(Boolean))].slice(0, 50) as string[];
+  const sources = [...new Set((Array.isArray(d?.sources) ? d.sources : []).map((s: unknown) => String(s).trim()).filter((s: string) => s && !PSEUDO_SOURCE.test(s)))].slice(0, 50) as string[];
   // Stages that start the campaign: a lead joins when it reaches one of these (empty = start new leads, as before).
   const stages = [...new Set((Array.isArray(d?.stages) ? d.stages : []).map((s: unknown) => String(s).trim()).filter(Boolean))].slice(0, 50) as string[];
   return { name, steps, hoursFrom, hoursTo, dailyLimit, sources, stages, stopOnVisit: d?.stopOnVisit !== false };
@@ -302,7 +306,8 @@ async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean }, no
     const stage = String(opts.stage ?? lead?.[L.STAGE] ?? '').trim().toLowerCase();
     const list = await (await campaignsCol()).find({ status: 'active' }).sort({ createdAt: 1 }).toArray();
     const fit = list.find((c) => {
-      if (c.sources.length && !c.sources.some((s) => s.toLowerCase() === source)) return false;
+      const wanted = sourceFilter(c);
+      if (wanted.length && !wanted.some((s) => s.toLowerCase() === source)) return false;
       const stages = c.stages || [];
       return stages.length ? !!stage && stages.some((s) => s.toLowerCase() === stage) : opts.isNew;
     });
@@ -338,10 +343,11 @@ async function enrollLeadsAtStages(c: DripCampaign, now: Date): Promise<number> 
     .find({ stage: { $in: c.stages } }, { projection: { phone: 1, email: 1, source: 1 } })
     .sort({ createdAt: -1 }).limit(BACKFILL_LIMIT).toArray();
   const e = await enrollCol();
+  const wanted = sourceFilter(c);
   let added = 0;
   for (const d of docs) {
     const source = String(d.source || '').trim().toLowerCase();
-    if (c.sources.length && !c.sources.some((s) => s.toLowerCase() === source)) continue;
+    if (wanted.length && !wanted.some((s) => s.toLowerCase() === source)) continue;
     const phoneLast10 = last10(d.phone);
     if (phoneLast10.length === 10 && (await e.findOne({ phoneLast10, status: 'active' }, { projection: { _id: 1 } }))) continue;
     try {
