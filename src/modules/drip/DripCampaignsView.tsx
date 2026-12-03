@@ -20,7 +20,9 @@ const VAR_HINT = 'You can use {name}, {first_name}, {rm}, {source} and {company}
 
 const waitText = (m: number) => (!m ? 'Straight away' : m % 1440 === 0 ? `After ${m / 1440} day${m === 1440 ? '' : 's'}` : m % 60 === 0 ? `After ${m / 60} hour${m === 60 ? '' : 's'}` : `After ${m} minutes`);
 const hourText = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`;
-const newStep = (channel: Channel = 'whatsapp'): DripStepInput => ({ id: '', channel, waitMinutes: 0, template: '', params: [], subject: '', body: '', taskName: '', attachments: [] });
+/** A step in the builder: waitUnit remembers the picked unit (minutes/hours/days) — the value alone cannot say it when it is 0. */
+type StepDraft = DripStepInput & { waitUnit?: number };
+const newStep = (channel: Channel = 'whatsapp'): StepDraft => ({ id: '', channel, waitMinutes: 0, waitUnit: 60, template: '', params: [], subject: '', body: '', taskName: '', attachments: [] });
 const readBase64 = (file: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] || ''); r.onerror = () => reject(r.error); r.readAsDataURL(file); });
 
 /* ------------------------------- previews -------------------------------- */
@@ -65,7 +67,7 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
   const [problem, setProblem] = useState('');
   const [attNames, setAttNames] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
-  const step = (i: number, patch: Partial<DripStepInput>) => setD((x) => ({ ...x, steps: x.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
+  const step = (i: number, patch: Partial<StepDraft>) => setD((x) => ({ ...x, steps: x.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
   const addFiles = async (i: number, files: FileList | null, single: boolean) => {
     if (!files?.length) return;
     setUploading(true);
@@ -86,7 +88,8 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
     }
   };
   const attName = (id: string) => attNames[id] || 'attached file';
-  const unit = (m: number) => (m && m % 1440 === 0 ? 1440 : m && m % 60 === 0 ? 60 : m ? 1 : 1440);
+  // the picked unit wins; otherwise read it off the value (0 defaults to hours, never silently to days)
+  const unit = (s: StepDraft) => s.waitUnit || (s.waitMinutes && s.waitMinutes % 1440 === 0 ? 1440 : s.waitMinutes && s.waitMinutes % 60 === 0 ? 60 : s.waitMinutes ? 1 : 60);
   const save = async () => {
     setBusy(true);
     setProblem('');
@@ -135,9 +138,10 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
                     {(Object.keys(CHANNELS) as Channel[]).map((c) => <option key={c} value={c}>{CHANNELS[c].label}</option>)}
                   </select>
                   <label className="inline-flex items-center gap-1.5 text-xs text-[#2B4A63]">Wait
-                    <input type="number" min={0} className={cx(inputCls, 'w-20 py-1.5')} aria-label={`Step ${i + 1} wait`} value={s.waitMinutes / unit(s.waitMinutes) || 0} onChange={(e) => step(i, { waitMinutes: Math.max(0, Number(e.target.value) || 0) * unit(s.waitMinutes) })} />
-                    <select className={cx(inputCls, 'w-auto py-1.5')} aria-label={`Step ${i + 1} wait unit`} value={unit(s.waitMinutes)} onChange={(e) => step(i, { waitMinutes: (s.waitMinutes / unit(s.waitMinutes) || 0) * Number(e.target.value) })}><option value={60}>hours</option><option value={1440}>days</option></select>
+                    <input type="number" min={0} className={cx(inputCls, 'w-20 py-1.5')} aria-label={`Step ${i + 1} wait`} value={s.waitMinutes / unit(s) || 0} onChange={(e) => step(i, { waitMinutes: Math.max(0, Number(e.target.value) || 0) * unit(s), waitUnit: unit(s) })} />
+                    <select className={cx(inputCls, 'w-auto py-1.5')} aria-label={`Step ${i + 1} wait unit`} value={unit(s)} onChange={(e) => step(i, { waitUnit: Number(e.target.value), waitMinutes: (s.waitMinutes / unit(s) || 0) * Number(e.target.value) })}><option value={1}>minutes</option><option value={60}>hours</option><option value={1440}>days</option></select>
                   </label>
+                  {!s.waitMinutes && <span className="text-[10.5px] font-semibold text-[#1E9E5A]">sends straight away</span>}
                   {d.steps.length > 1 && <button type="button" aria-label={`Remove step ${i + 1}`} className="ml-auto rounded p-1 text-[#A50E0E] hover:bg-white" onClick={() => setD({ ...d, steps: d.steps.filter((_, j) => j !== i) })}><Trash2 size={15} /></button>}
                 </div>
                 {s.channel === 'whatsapp' && (
