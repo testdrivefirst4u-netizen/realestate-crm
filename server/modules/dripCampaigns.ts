@@ -543,9 +543,9 @@ export function dripTickSoon(): void {
 }
 
 /** Every company with the feature; the cron's share of time is split so one cannot hold up the others. */
-export async function runDripCron(now = new Date()): Promise<Record<string, unknown>> {
+export async function runDripCron(now = new Date(), budgetMs = RUN_BUDGET_MS): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
-  const until = Date.now() + RUN_BUDGET_MS;
+  const until = Date.now() + budgetMs;
   for (const tenant of await listActiveTenants()) {
     if (!(tenant.features as any).dripCampaigns) continue;
     try {

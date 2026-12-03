@@ -20,6 +20,7 @@ export const JOB_RUNS = 'jobRuns';
 
 /** The scheduled jobs and how often they should run (minutes). */
 export const JOBS: Array<{ id: string; label: string; path: string; everyMin: number }> = [
+  { id: 'drip', label: 'Drip campaign sending', path: '/api/cron/drip', everyMin: 1 },
   { id: 'reviews', label: 'AI auto-reply to Google reviews', path: '/api/cron/reviews', everyMin: 10 },
   { id: 'meta', label: 'Facebook lead backup check', path: '/api/cron/meta', everyMin: 10 },
   { id: 'sheets', label: 'Google Sheets sync', path: '/api/cron/sheets', everyMin: 10 },
