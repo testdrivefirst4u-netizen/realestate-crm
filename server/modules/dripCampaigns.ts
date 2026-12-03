@@ -328,7 +328,21 @@ async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean; call
     const phoneLast10 = last10(lead?.[L.PHONE]);
     const email = cleanEmail(lead?.[L.EMAIL]);
     const e = await enrollCol();
-    if (phoneLast10.length === 10 && await e.findOne({ phoneLast10, status: 'active' }, { projection: { _id: 1 } })) return '';
+    if (await e.findOne({ _id: `${fit._id}:${leadId}` }, { projection: { _id: 1 } })) return ''; // this campaign already had this lead — never twice
+    if (phoneLast10.length === 10) {
+      const current = await e.findOne({ phoneLast10, status: 'active' });
+      if (current) {
+        // Reaching a stage another campaign explicitly targets HANDS THE LEAD OVER: the welcome series stops and the
+        // stage campaign (e.g. "Qualified") continues the story. Only a stage reach does this — new-lead and
+        // after-call fits never pull a lead out of a running campaign.
+        const takeover = !!opts.stage && fit.stages.length > 0 && current.campaignId !== fit._id;
+        if (!takeover) return '';
+        const why = `The lead reached ${String(opts.stage)} — "${fit.name}" takes over.`;
+        await e.updateOne({ _id: current._id, status: 'active' }, { $set: { status: 'stopped', stopReason: why, nextAt: null, sendingStep: '', updatedAt: now } });
+        await (await logsCol()).insertOne({ _id: shortId('DL'), campaignId: current.campaignId, leadId: current.leadId, stepId: '', channel: 'task', status: 'stopped', detail: truncate(why, 300), day: dayOf(now), at: now });
+        await addTimeline(leadId, 'drip_stopped', 'Drip campaign handed over', why, 'System').catch(() => undefined);
+      }
+    }
     await e.insertOne({ _id: `${fit._id}:${leadId}`, campaignId: fit._id, leadId, phoneLast10, email, stepIndex: 0, nextAt: new Date(now.getTime() + fit.steps[0].waitMinutes * 60000), status: 'active', stopReason: '', enrolledAt: now, attempts: 0, sendingStep: '', updatedAt: now });
     await addTimeline(leadId, 'drip_started', `Drip campaign started: ${fit.name}`, '', 'System');
     // a first step with no wait goes out right after this response, not at the next cron minute

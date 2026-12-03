@@ -574,3 +574,34 @@ describe('changing a step wait', () => {
     expect(new Date(after.nextAt).getTime()).toBeLessThanOrEqual(Date.now() + 1000);
   });
 });
+
+describe('stage handover', () => {
+  it('reaching a targeted stage hands the lead over from its running campaign to the stage campaign', async () => {
+    await running([WA, MAIL]); // the welcome series (two steps, so it is still running)
+    const leadId = await newLead();
+    const first = await enrollment(leadId);
+    expect(first.status).toBe('active');
+
+    const { id: q } = await inCo(() => saveDripCampaign({ name: 'Qualified push', steps: [WA], stages: ['Qualified'] }, ctx));
+    await inCo(() => testDripCampaign({ id: q, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    await inCo(() => setDripStatus({ id: q, status: 'active' }, ctx));
+
+    await inCo(() => updateLead(leadId, { 'Lead Stage': 'Qualified' } as any, ctx));
+    const rows = await inCo(async () => (await col<any>('dripEnrollments')).find({ leadId }).toArray());
+    expect(rows.find((r: any) => r.campaignId === first.campaignId)).toMatchObject({ status: 'stopped', stopReason: expect.stringContaining('takes over') });
+    expect(rows.find((r: any) => r.campaignId === q)).toMatchObject({ status: 'active', stepIndex: 0 });
+  });
+
+  it('a new lead or a call never pulls a lead out of a running campaign', async () => {
+    await running([WA, MAIL]);
+    const leadId = await newLead();
+    const { id: call } = await inCo(() => saveDripCampaign({ name: 'After call', steps: [WA], onCall: true }, ctx));
+    await inCo(() => testDripCampaign({ id: call, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    await inCo(() => setDripStatus({ id: call, status: 'active' }, ctx));
+    const { logCall } = await import('../server/modules/calls');
+    await inCo(() => logCall({ leadId, status: 'Completed', durationSec: 60 }, ctx));
+    const rows = await inCo(async () => (await col<any>('dripEnrollments')).find({ leadId }).toArray());
+    expect(rows).toHaveLength(1); // still only the welcome series, untouched
+    expect(rows[0].status).toBe('active');
+  });
+});
