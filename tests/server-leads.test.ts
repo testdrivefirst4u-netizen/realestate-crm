@@ -369,3 +369,27 @@ describe('assign all (past the 500 bulk cap)', () => {
     await expect(assignAllLeads({ ids: [], to: 'Bob RM' }, admin)).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 });
+
+describe('WhatsApp source naming by plan', () => {
+  it('a WhatsApp-direct company calls the source "WhatsApp" and moves old Chat360 leads over; without direct, Chat360 stays', async () => {
+    const { runWithTenant } = await import('../server/core/tenant');
+    const { getTenantById, invalidateTenant } = await import('../server/platform/registry');
+    await t.company('test', { whatsappDirect: true, chat360: true });
+    invalidateTenant();
+    const inCo = async <T,>(fn: () => Promise<T>) => runWithTenant((await getTenantById('CMP-test'))!, fn);
+    await inCo(async () => { await addLead(sample({ [L.SOURCE]: 'Chat360', [L.PHONE]: '+91 98765 11111' }) as any, admin); });
+    const c = await inCo(() => getLeadsConfig());
+    expect(c.options[L.SOURCE]).toContain('WhatsApp');
+    expect(c.options[L.SOURCE]).not.toContain('Chat360');
+    expect((await inCo(() => findLeadByPhone('9876511111')))![L.SOURCE]).toBe('WhatsApp');
+
+    // the same company WITHOUT direct (like Amaya on Chat360): the old rule holds, WhatsApp merges into Chat360
+    await t.company('test', { whatsappDirect: false, chat360: true });
+    invalidateTenant();
+    await inCo(async () => { await addLead(sample({ [L.SOURCE]: 'WhatsApp', [L.PHONE]: '+91 98765 22222' }) as any, admin); });
+    const c2 = await inCo(() => getLeadsConfig());
+    expect(c2.options[L.SOURCE]).toContain('Chat360');
+    expect(c2.options[L.SOURCE]).not.toContain('WhatsApp');
+    expect((await inCo(() => findLeadByPhone('9876522222')))![L.SOURCE]).toBe('Chat360');
+  });
+});

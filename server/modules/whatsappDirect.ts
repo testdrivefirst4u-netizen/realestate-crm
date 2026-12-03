@@ -655,8 +655,8 @@ async function leadFor(phone: string, name: string): Promise<UiLead | null> {
     const s = await settingsAll();
     const D = CFG.SETTING_DEFAULTS;
     if (!bool(s.chat360AutoCreateLeads === undefined || s.chat360AutoCreateLeads === '' ? D.chat360AutoCreateLeads : s.chat360AutoCreateLeads)) return null;
-    // the CRM keeps one source for WhatsApp leads (leadShape.ts merges "WhatsApp" into it), so reports stay comparable
-    const source = s.chat360DefaultSource || 'Chat360';
+    // a WhatsApp-direct company's WhatsApp leads are sourced "WhatsApp" (leads.ts merges any old "Chat360" over)
+    const source = s.chat360DefaultSource || 'WhatsApp';
     const obj: UiLead = { [L.NAME]: name || 'WhatsApp ' + e164(phone), [L.PHONE]: '+' + e164(phone), [L.STAGE]: CFG.STAGES.NEW, [L.SOURCE]: source, [L.RM]: s.chat360DefaultRM || '', [L.BROCHURE]: 'No' };
     try {
       return (await addLead(obj, directCtx(), { returnExisting: true, actor: 'WhatsApp', eventSource: 'whatsapp' })).lead;

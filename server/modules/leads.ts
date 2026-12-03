@@ -145,10 +145,22 @@ export async function getAllLeads(ctx?: Ctx | null): Promise<{ headers: string[]
   return { headers: headersFor(docs), leads: docs.map((d) => toUiLead(d)!) };
 }
 
+/**
+ * The company's merge rules. One difference by plan: a company on WhatsApp DIRECT calls its WhatsApp source
+ * "WhatsApp" (and any old "Chat360" leads move over), while a Chat360 company keeps "Chat360" as before —
+ * each direction has its own once-per-company id, so switching the feature re-runs the right migration.
+ */
+function mergedValuesFor() {
+  const direct = !!(currentTenant()?.features as any)?.whatsappDirect;
+  return MERGED_VALUES.map((m) => (m.id === 'whatsappMergedIntoChat360' && direct
+    ? { ...m, id: 'chat360MergedIntoWhatsapp', from: /^\s*chat\s*360\s*$/i, to: 'WhatsApp', label: 'Chat360 merged into WhatsApp' }
+    : m));
+}
+
 /** Once per company and merge (Junk → Lost, Website/Whatsapp → Website): move the leads and drop the saved option. */
 async function applyMergedValues() {
   const meta = await col<{ _id: string; value: string; moved?: number }>(CFG.COLL.META);
-  for (const m of MERGED_VALUES) {
+  for (const m of mergedValuesFor()) {
     if (await meta.findOne({ _id: m.id })) continue;
     const r = await (await leadsCol()).updateMany({ [m.field]: { $regex: m.from } }, { $set: { [m.field]: m.to } });
     await (await col(CFG.COLL.CONFIG)).deleteMany({ field: m.header, $or: [{ option: { $regex: m.from } }, { value: { $regex: m.from } }] });
@@ -185,7 +197,10 @@ export async function getLeadsConfig(): Promise<{ fields: string[]; options: Rec
   opts[L.UNIT_TYPE] = dedupeUnitTypes(opts[L.UNIT_TYPE] || []);
   // Relatives is no longer offered (Relative is; a company's saved list may still have it); leads keep their value
   opts[L.ENQUIRED_FOR] = (opts[L.ENQUIRED_FOR] || []).filter((v) => !/^relatives$/i.test(v.trim()));
-  for (const m of MERGED_VALUES) opts[m.header] = (opts[m.header] || []).filter((v) => !m.from.test(v));
+  for (const m of mergedValuesFor()) {
+    opts[m.header] = (opts[m.header] || []).filter((v) => !m.from.test(v));
+    if (!opts[m.header].includes(m.to)) opts[m.header].push(m.to); // the merge target is always offered (e.g. "WhatsApp" on a direct company)
+  }
   // stages and sources in the agreed order; any the company added keep their place after them
   for (const f of [L.STAGE, L.SOURCE]) {
     const order = defaultsFor(f);
