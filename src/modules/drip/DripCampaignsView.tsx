@@ -7,7 +7,7 @@ import { Activity, ArrowDown, ChevronRight, FileText, Mail, MessageCircle, Pause
 import { api, type DripActivity, type DripCampaignView, type DripOverview, type DripStepInput, type DripTemplate } from '../../core/api';
 import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
-import { Badge, Button, Card, EmptyState, Field, InlineNotice, Modal, cx, inputCls } from '../../components/ui';
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, InlineNotice, Modal, cx, inputCls } from '../../components/ui';
 
 const errText = (scope: string, e: unknown) => toAppError(reportError(scope, e)).userMessage;
 const CHANNELS = { whatsapp: { label: 'WhatsApp', icon: MessageCircle }, email: { label: 'E-mail', icon: Mail }, task: { label: 'RM task', icon: UserCheck } } as const;
@@ -354,15 +354,20 @@ export const DripCampaignsView: React.FC = () => {
   }, []);
   useEffect(() => void load(), [load]);
 
-  const setStatus = async (c: DripCampaignView, status: 'active' | 'paused' | 'archived') => {
+  const [confirming, setConfirming] = useState<{ c: DripCampaignView; status: 'active' | 'paused' | 'archived' } | null>(null);
+  const setStatus = (c: DripCampaignView, status: 'active' | 'paused' | 'archived') => {
     // an untested campaign's Start opens the test window instead; a passing test starts it by itself
     if (status === 'active' && !c.tested && c.steps.some((s) => s.channel !== 'task')) { setTesting({ c, autoStart: true }); return; }
-    const asks = { active: `Start "${c.name}"? Leads already at its stage join now, and every new lead that fits will start getting real messages.`, paused: `Pause "${c.name}"? Nothing more goes out until you start it again.`, archived: `Archive "${c.name}"? Leads in it stop getting messages, and this can't be undone.` };
-    if (!window.confirm(asks[status])) return;
+    setConfirming({ c, status });
+  };
+  const doStatus = async () => {
+    if (!confirming) return;
+    const { c, status } = confirming;
     setBusy(c.id);
     try {
       const r = await api.drip.setStatus(c.id, status);
       if (status === 'active') toast('Campaign started', r.enrolled ? `${r.enrolled} leads already at its stage joined; messages go out within its hours and daily limit.` : 'New leads that fit will join as they arrive.', 'success');
+      setConfirming(null);
       await load();
     } catch (e) {
       toast('Not changed', errText('drip.status', e), 'alert');
@@ -494,6 +499,16 @@ export const DripCampaignsView: React.FC = () => {
       {data?.mail && <MailCard mail={data.mail} ready={data.email.ready} onSaved={() => void load()} />}
       {editing && data && <Builder draft={editing} data={data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
       {testing && <TestWindow c={testing.c} autoStart={testing.autoStart} onClose={() => setTesting(null)} onDone={() => void load()} />}
+      {confirming && (() => {
+        const ask = {
+          active: { title: 'Start this campaign?', message: <>Leads already at its stage join now, and every new lead that fits starts getting <strong>real messages</strong> — within its sending hours and daily limit.</>, label: 'Start campaign', danger: false },
+          paused: { title: 'Pause this campaign?', message: <>Nothing more goes out until you start it again. Leads keep their place and continue where they left off.</>, label: 'Pause', danger: false },
+          archived: { title: 'Archive this campaign?', message: <>Every lead in it stops getting messages, and this <strong>cannot be undone</strong>.</>, label: 'Archive', danger: true },
+        }[confirming.status];
+        return <ConfirmDialog open title={ask.title} confirmLabel={ask.label} danger={ask.danger} loading={busy === confirming.c.id}
+          message={<><span className="font-semibold text-[#0B2A44]">{confirming.c.name}</span><span className="mt-1 block">{ask.message}</span></>}
+          onConfirm={() => void doStatus()} onCancel={() => setConfirming(null)} />;
+      })()}
       {activity && (
         <Modal open onClose={() => setActivity(null)} title={`Activity: ${activity.c.name}`} width="lg" footer={<Button variant="secondary" onClick={() => setActivity(null)}>Close</Button>}>
           {activity.data === null ? <p className="p-6 text-center text-xs text-[#5E778C]">Loading…</p> : (
