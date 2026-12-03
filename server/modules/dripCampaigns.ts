@@ -38,7 +38,9 @@ const L = CFG.LEAD;
 const S = CFG.STAGES;
 const IST_MS = 330 * 60000;
 const HOUR_MS = 3600000;
-const LEASE_MS = 30 * 60000;
+/** While one run is sending a step, others leave it alone this long. Short: with the minute cron, an interrupted
+ *  run's lead retries in minutes, not half an hour (the sendingStep mark still stops a possibly-sent step going twice). */
+const LEASE_MS = 3 * 60000;
 const MAX_STEPS = 10;
 const MAX_WAIT_MIN = 90 * 24 * 60;
 const MAX_ATTEMPTS = 3;
@@ -121,6 +123,15 @@ export async function saveDripCampaign(d: any, ctx: Ctx): Promise<{ id: string }
     const stepsChanged = JSON.stringify(existing.steps) !== JSON.stringify(fields.steps);
     const r = await c.updateOne({ _id: String(d.id), status: { $in: ['draft', 'paused'] } }, { $set: { ...fields, ...(stepsChanged ? { testedAt: null } : {}), updatedAt: now } });
     if (!r.matchedCount) throw bad('Pause the campaign before changing it.');
+    if (stepsChanged) {
+      // a SHORTER wait applies to the leads already waiting on that step — "make it instant" must not leave
+      // yesterday's enrollments on the old clock (a longer wait leaves them as they were: never later than promised)
+      const e = await enrollCol();
+      for (const [i, s] of fields.steps.entries()) {
+        const at = new Date(now.getTime() + s.waitMinutes * 60000);
+        await e.updateMany({ campaignId: String(d.id), status: 'active', stepIndex: i, nextAt: { $gt: at } }, { $set: { nextAt: at, updatedAt: now } });
+      }
+    }
     await auditLog(ctx, 'Drip Campaign Changed', 'Settings', String(d.id), fields.name);
     return { id: String(d.id) };
   }

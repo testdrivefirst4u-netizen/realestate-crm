@@ -561,3 +561,16 @@ describe('call-triggered campaigns', () => {
     expect(await enrollment(a)).toBeNull();
   });
 });
+
+describe('changing a step wait', () => {
+  it('a shorter wait re-times the leads already waiting on that step', async () => {
+    const id = await running([{ ...WA, waitMinutes: 60 }]);
+    const a = await newLead();
+    const before = await enrollment(a);
+    expect(new Date(before.nextAt).getTime()).toBeGreaterThan(Date.now() + 50 * 60000);
+    await inCo(() => setDripStatus({ id, status: 'paused' }, ctx));
+    await inCo(() => saveDripCampaign({ id, name: 'Welcome', steps: [WA] }, ctx)); // wait 0 now
+    const after = await enrollment(a);
+    expect(new Date(after.nextAt).getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+});
