@@ -378,12 +378,52 @@ export async function chat360Balance(): Promise<{ credit: number; currency: stri
  */
 export function templateParamData(params: string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  params.forEach((p, i) => {
-    // a Chat360 param name may contain spaces (e.g. "Customer Name=Ramesh"); anything without a name is positional
+  let nth = 0;
+  for (const p of params) {
+    // a Chat360 param name may contain spaces (e.g. "Customer Name=Ramesh"); anything without a name is positional,
+    // numbered by its place among the positional values (a named entry like link= must not shift the numbering)
     const m = /^\s*([A-Za-z_][A-Za-z0-9_ ]{0,63})=(.*)$/s.exec(p);
     if (m) out[m[1].trim()] = m[2].trim();
-    else out[String(i + 1)] = p;
-  });
+    else out[String(++nth)] = p;
+  }
+  return out;
+}
+
+const templateVarsCache = new Map<string, { vars: string[]; at: number }>();
+
+/** The template's variable names, in body order (from the dashboard's template text; [] when unknown or unnamed). */
+export async function templateVariables(name: string): Promise<string[]> {
+  const key = tenantKey('tplvars:' + String(name || '').toLowerCase());
+  const hit = templateVarsCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.vars;
+  const vars: string[] = [];
+  try {
+    const t = (await templateDetails()).find((x) => x.name.toLowerCase() === String(name || '').toLowerCase());
+    const seen = new Set<string>();
+    for (const m of str(t?.body).matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+      if (!seen.has(m[1])) { seen.add(m[1]); vars.push(m[1]); }
+    }
+  } catch { /* body not readable: leave the params as given */ }
+  templateVarsCache.set(key, { vars, at: Date.now() });
+  return vars;
+}
+
+/**
+ * Chat360's task API fills NAMED variables; a numbered key it does not know is ignored and the template's sample
+ * text goes out instead ("Dear <Customer Name>" to a real lead). So plain positional values are mapped onto the
+ * template's own variable names, first value → first variable. Named entries, and templates whose variables are
+ * themselves numbers, pass through untouched.
+ */
+export async function withTemplateVarNames(templateName: string, data: Record<string, string>): Promise<Record<string, string>> {
+  const positional = Object.keys(data).filter((k) => /^\d+$/.test(k));
+  if (!positional.length) return data;
+  const vars = (await templateVariables(templateName)).filter((v) => !/^\d+$/.test(v));
+  if (!vars.length) return data;
+  const out = { ...data };
+  for (const k of positional) {
+    const v = vars[Number(k) - 1];
+    if (v && out[v] === undefined) { out[v] = out[k]; delete out[k]; }
+  }
   return out;
 }
 
@@ -1455,7 +1495,7 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
   const body = isTemplate
     ? {
         task_name: 'whatsapp_push_notification', extra: '',
-        task_body: [{ client_number: cfg.businessNumber, receiver_number: phone, template_data: { template_id: await templateIdFor(cfg, templateName), param_data: templateParamData(params), button_param_data: {} } }],
+        task_body: [{ client_number: cfg.businessNumber, receiver_number: phone, template_data: { template_id: await templateIdFor(cfg, templateName), param_data: await withTemplateVarNames(templateName, templateParamData(params)), button_param_data: {} } }],
       }
     : file
       ? { api_key: cfg.apiKey, from: cfg.businessNumber, recipient_type: 'individual', to: phone, type: fileKind, [fileKind]: { link: publicMediaUrl!(fileId), ...(text ? { caption: text } : {}), ...(fileKind === 'document' ? { filename: file.name } : {}) } }

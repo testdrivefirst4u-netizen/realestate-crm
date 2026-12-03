@@ -344,14 +344,17 @@ describe('outbound', () => {
     expect((task.init.headers as any).Authorization).toBe('Api-Key c360-key');
     expect(JSON.parse(String(task.init.body))).toEqual({
       task_name: 'whatsapp_push_notification', extra: '',
-      task_body: [{ client_number: '919000000001', receiver_number: '919876501234', template_data: { template_id: TEMPLATE_ID, param_data: { customer_name: 'Meera', '2': 'Sat' }, button_param_data: {} } }],
+      task_body: [{ client_number: '919000000001', receiver_number: '919876501234', template_data: { template_id: TEMPLATE_ID, param_data: { customer_name: 'Meera', '1': 'Sat' }, button_param_data: {} } }],
     });
-    expect(c.to('/api/auth/login')).toHaveLength(0); // templates need no login
+    // the send itself needs no login (Api-Key, asserted above); mapping positional params onto the template's
+    // variable names may sign in once to read the dashboard's template text
+    expect(c.to('/api/auth/login').length).toBeLessThanOrEqual(1);
     expect(message).toMatchObject({ id: 'wamid.T1', text: '[Template: welcome] customer_name=Meera | Sat', messageType: 'template' });
 
-    // a template id is used as is; an unknown name is explained
+    // a template id is used as is (no lookup of its own); an unknown name is explained
+    const lookupsBefore = c.to('/service/template/data').length;
     await send({ phone: '9876501234', templateName: TEMPLATE_ID }, ctx);
-    expect(c.to('/service/template/data')).toHaveLength(1);
+    expect(c.to('/service/template/data')).toHaveLength(lookupsBefore);
     await expect(send({ phone: '9876501234', templateName: 'nope' }, ctx)).rejects.toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('no approved template called “nope”') });
   });
 
@@ -412,6 +415,15 @@ describe('outbound', () => {
     const c = fakeChat360();
     await send({ phone: '9876501234', templateName: 'welcome', params: ['link=https://x/img.jpg', 'Customer Name=Ramesh', 'Advisor Name=Priya'] }, ctx);
     expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.param_data).toEqual({ link: 'https://x/img.jpg', 'Customer Name': 'Ramesh', 'Advisor Name': 'Priya' });
+  });
+
+  it("positional values go out under the template's own variable names, never as numbers Chat360 ignores", async () => {
+    const c = fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
+      { title: 'drip_three', template_hash: '77c006bc-db72-4640-9d19-dd99f519e8aa', approval_status: '1', template_text: 'Dear {{Customer Name}}, this is {{Advisor Name}} from Amaya.' },
+    ] }), { status: 200 }) });
+    await send({ phone: '9876501234', templateName: 'drip_three', params: ['link=https://x/y.jpg', 'Meera', 'Asha'] }, ctx);
+    expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.param_data)
+      .toEqual({ link: 'https://x/y.jpg', 'Customer Name': 'Meera', 'Advisor Name': 'Asha' });
   });
 
   it('a successful task send (sent, not yet delivered) is not reported as a failure', async () => {
@@ -543,8 +555,8 @@ describe('outbound', () => {
     expect(JSON.parse(String(c.to('/api/whatsapp/whatsapp-session-messages')[0].init.body)).from).toBe('919000000555');
   });
 
-  it('templateParamData names or numbers the variables', () => {
-    expect(templateParamData(['first_name=Meera', 'Sat', ' unit = 2 BHK '])).toEqual({ first_name: 'Meera', '2': 'Sat', unit: '2 BHK' });
+  it('templateParamData names the variables, numbering plain ones by their place among the plain ones', () => {
+    expect(templateParamData(['first_name=Meera', 'Sat', ' unit = 2 BHK '])).toEqual({ first_name: 'Meera', '1': 'Sat', unit: '2 BHK' });
   });
 
   it('test() checks the key (sending nothing), the number and the login for real', async () => {
