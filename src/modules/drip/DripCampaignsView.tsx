@@ -56,7 +56,7 @@ const EmailPreview: React.FC<{ subject: string; body: string }> = ({ subject, bo
     <div className="mt-1 whitespace-pre-wrap text-[#44505c]">{fillTokens(body)}</div>
   </div>
 );
-const blank = () => ({ id: '', name: '', sources: '', stages: '', hoursFrom: 9, hoursTo: 20, dailyLimit: 200, stopOnVisit: true, steps: [newStep()] });
+const blank = () => ({ id: '', name: '', sources: '', stages: '', onCall: false, hoursFrom: 9, hoursTo: 20, dailyLimit: 200, stopOnVisit: true, steps: [newStep()] });
 type Draft = ReturnType<typeof blank>;
 
 const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void; onSaved: () => void }> = ({ draft: first, data, onClose, onSaved }) => {
@@ -91,7 +91,7 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
     setBusy(true);
     setProblem('');
     try {
-      await api.drip.save({ id: d.id || undefined, name: d.name, sources: d.sources.split(',').map((s) => s.trim()).filter(Boolean), stages: d.stages.split(',').map((s) => s.trim()).filter(Boolean), hoursFrom: d.hoursFrom, hoursTo: d.hoursTo, dailyLimit: d.dailyLimit, stopOnVisit: d.stopOnVisit, steps: d.steps });
+      await api.drip.save({ id: d.id || undefined, name: d.name, sources: d.sources.split(',').map((s) => s.trim()).filter(Boolean), stages: d.stages.split(',').map((s) => s.trim()).filter(Boolean), onCall: d.onCall, hoursFrom: d.hoursFrom, hoursTo: d.hoursTo, dailyLimit: d.dailyLimit, stopOnVisit: d.stopOnVisit, steps: d.steps });
       toast('Campaign saved', 'Send a test before starting it.', 'success');
       onSaved();
     } catch (e) {
@@ -117,6 +117,12 @@ const Builder: React.FC<{ draft: Draft; data: DripOverview; onClose: () => void;
               ? <div className="flex flex-wrap gap-1.5">{data.stageOptions.map((st) => { const n = data.stageCounts?.[st]; return <label key={st} className={cx('inline-flex items-center gap-1.5 cursor-pointer rounded-full border px-2.5 py-1 text-[11px]', chosen.has(st.toLowerCase()) ? 'border-[#0B6BB0] bg-[#E8F2FB] text-[#0B2A44] font-medium' : 'border-[#D3E3F0] bg-white text-[#44505c]')}><input type="checkbox" className="h-3.5 w-3.5" checked={chosen.has(st.toLowerCase())} onChange={() => toggle(st)} />{st}{n != null ? <span className="text-[#7E93A6] tabular-nums">· {n}</span> : null}</label>; })}</div>
               : <input className={inputCls} value={d.stages} onChange={(e) => setD({ ...d, stages: e.target.value })} placeholder="e.g. Warm, Qualified" />;
           })()}
+        </Field>
+        <Field label="Or start after a call" hint="The lead joins the moment a call with them is completed — logged by an RM, or a connected JustConnect call. Works on its own or together with the stages above. Missed calls never start it.">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#2B4A63]">
+            <input type="checkbox" className="h-4 w-4" checked={d.onCall} onChange={(e) => setD({ ...d, onCall: e.target.checked })} />
+            Start this campaign after a completed call with the lead
+          </label>
         </Field>
         <div className="space-y-2">
           {d.steps.map((s, i) => (
@@ -362,7 +368,7 @@ export const DripCampaignsView: React.FC = () => {
       toast('Could not load activity', errText('drip.activity', e), 'alert');
     }
   };
-  const toDraft = (c: DripCampaignView): Draft => ({ id: c.id, name: c.name, sources: c.sources.join(', '), stages: (c.stages || []).join(', '), hoursFrom: c.hoursFrom, hoursTo: c.hoursTo, dailyLimit: c.dailyLimit, stopOnVisit: c.stopOnVisit, steps: c.steps });
+  const toDraft = (c: DripCampaignView): Draft => ({ id: c.id, name: c.name, sources: c.sources.join(', '), stages: (c.stages || []).join(', '), onCall: !!c.onCall, hoursFrom: c.hoursFrom, hoursTo: c.hoursTo, dailyLimit: c.dailyLimit, stopOnVisit: c.stopOnVisit, steps: c.steps });
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
@@ -376,7 +382,7 @@ export const DripCampaignsView: React.FC = () => {
       {data && !data.campaigns.length && <EmptyState icon={<Send size={22} />} title="No campaigns yet" description="Create your first one. It starts as a draft, so nothing is sent until you test and start it." />}
       {data?.campaigns.map((c) => (
         <Card key={c.id} title={<span className="inline-flex flex-wrap items-center gap-2">{c.name}<Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge></span>}
-          subtitle={`${c.stages && c.stages.length ? `Starts at stage: ${c.stages.join(', ')}${c.sources.length ? ` (from ${c.sources.join(', ')})` : ''}` : c.sources.length ? c.sources.join(', ') : 'All new leads'} · ${hourText(c.hoursFrom)} to ${hourText(c.hoursTo)} India time · up to ${c.dailyLimit} a day`}>
+          subtitle={`${c.stages && c.stages.length ? `Starts at stage: ${c.stages.join(', ')}${c.sources.length ? ` (from ${c.sources.join(', ')})` : ''}` : c.onCall ? 'Starts after a call' : c.sources.length ? c.sources.join(', ') : 'All new leads'}${c.onCall && c.stages && c.stages.length ? ' · also after a call' : ''} · ${hourText(c.hoursFrom)} to ${hourText(c.hoursTo)} India time · up to ${c.dailyLimit} a day`}>
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
             {c.steps.map((s, i) => {
               const Icon = CHANNELS[s.channel].icon;

@@ -531,3 +531,33 @@ describe('starting a stage campaign', () => {
     expect(await enrollment(hot)).toBeNull();
   });
 });
+
+describe('call-triggered campaigns', () => {
+  const callCampaign = async () => {
+    const { id } = await inCo(() => saveDripCampaign({ name: 'After call', steps: [WA], onCall: true }, ctx));
+    await inCo(() => testDripCampaign({ id, phone: '+91 90000 00000', email: 'me@example.com' }, ctx));
+    await inCo(() => setDripStatus({ id, status: 'active' }, ctx));
+    chatSend.mockClear();
+    return id;
+  };
+
+  it('a completed call enrolls the lead; a new lead without a call does not join', async () => {
+    await callCampaign();
+    const a = await newLead();
+    expect(await enrollment(a)).toBeNull(); // waits for its call — it does not take every new lead
+    const { logCall } = await import('../server/modules/calls');
+    await inCo(() => logCall({ leadId: a, status: 'Completed', durationSec: 90 }, ctx));
+    expect(await enrollment(a)).toMatchObject({ status: 'active', stepIndex: 0 });
+    // a second call does not enroll twice
+    await inCo(() => logCall({ leadId: a, status: 'Completed', durationSec: 30 }, ctx));
+    expect(await inCo(async () => (await col<any>('dripEnrollments')).countDocuments({ leadId: a }))).toBe(1);
+  });
+
+  it('a missed call starts nothing', async () => {
+    await callCampaign();
+    const a = await newLead();
+    const { logCall } = await import('../server/modules/calls');
+    await inCo(() => logCall({ leadId: a, status: 'Missed' }, ctx));
+    expect(await enrollment(a)).toBeNull();
+  });
+});

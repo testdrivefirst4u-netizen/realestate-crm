@@ -360,7 +360,7 @@ export interface CommissionRow { _id: string; cpId: string; leadId: string; unit
 export interface CpRegistration { registered: boolean; partnerId: string; partnerName: string; until: string; leadId: string }
 /** Drip campaigns (server: modules/dripCampaigns.ts). */
 export interface DripStepInput { id: string; channel: 'whatsapp' | 'email' | 'task'; waitMinutes: number; template: string; params: string[]; subject: string; body: string; taskName: string; attachments: string[] }
-export interface DripCampaignView { id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; sources: string[]; stages: string[]; steps: DripStepInput[]; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; tested: boolean; createdBy: string; stats: { running: number; finished: number; stopped: number; sent: number; skipped: number; failed: number; entered: number; replied: number; visits: number; bookings: number } }
+export interface DripCampaignView { id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; sources: string[]; stages: string[]; onCall: boolean; steps: DripStepInput[]; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; tested: boolean; createdBy: string; stats: { running: number; finished: number; stopped: number; sent: number; skipped: number; failed: number; entered: number; replied: number; visits: number; bookings: number } }
 export interface WaCampaignView {
   id: string; name: string; status: 'draft' | 'scheduled' | 'running' | 'paused' | 'completed' | 'stopped'; template: string; language: string; category: string; params: string[]; headerFileId: string; perDay: number; audience: string; skippedAtStart: Record<string, number>; tested: boolean;
   scheduledAt: string; startedAt: string; finishedAt: string; pauseReason: string; createdBy: string; createdAt: string;
@@ -925,7 +925,7 @@ export const api = {
   },
   drip: {
     get: () => request<DripOverview>('getDrip'),
-    save: (d: { id?: string; name: string; sources: string[]; stages: string[]; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; steps: DripStepInput[] }) => request<{ id: string }>('saveDripCampaign', d),
+    save: (d: { id?: string; name: string; sources: string[]; stages: string[]; onCall: boolean; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; steps: DripStepInput[] }) => request<{ id: string }>('saveDripCampaign', d),
     test: (d: { id: string; phone: string; email: string }) => request<{ results: Array<{ step: number; channel: string; ok: boolean; message: string }>; passed: boolean }>('testDripCampaign', d, { timeoutMs: 120000 }),
     setStatus: (id: string, status: 'active' | 'paused' | 'archived') => request<{ ok: true; enrolled?: number }>('setDripStatus', { id, status }),
     activity: (id: string) => request<DripActivity>('getDripActivity', { id }),

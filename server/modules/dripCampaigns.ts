@@ -48,7 +48,7 @@ const STOP_WORDS = /^\s*(stop|unsubscribe|opt[ -]?out|cancel|remove me|do not (m
 
 export type DripChannel = 'whatsapp' | 'email' | 'task';
 export interface DripStep { id: string; channel: DripChannel; waitMinutes: number; template: string; params: string[]; subject: string; body: string; taskName: string; attachments: string[] }
-export interface DripCampaign { _id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; sources: string[]; stages: string[]; steps: DripStep[]; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; testedAt: Date | null; createdBy: string; createdAt: Date; updatedAt: Date }
+export interface DripCampaign { _id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; sources: string[]; stages: string[]; /** Also starts when a call with the lead is completed (logged or via JustConnect). */ onCall?: boolean; steps: DripStep[]; hoursFrom: number; hoursTo: number; dailyLimit: number; stopOnVisit: boolean; testedAt: Date | null; createdBy: string; createdAt: Date; updatedAt: Date }
 interface Enrollment { _id: string; campaignId: string; leadId: string; phoneLast10: string; email: string; stepIndex: number; nextAt: Date | null; status: 'active' | 'completed' | 'stopped'; stopReason: string; enrolledAt: Date; attempts: number; sendingStep: string; updatedAt: Date }
 interface DripLog { _id: string; campaignId: string; leadId: string; stepId: string; channel: DripChannel; status: 'sent' | 'skipped' | 'failed' | 'stopped'; detail: string; day: string; at: Date; providerId?: string; delivery?: 'delivered' | 'read' | 'failed' }
 interface MailDoc { _id: 'dripEmail'; host: string; port: number; user: string; pass: string; fromName: string; fromEmail: string; updatedAt: Date; updatedBy: string }
@@ -106,7 +106,7 @@ function readCampaign(d: any) {
   const sources = [...new Set((Array.isArray(d?.sources) ? d.sources : []).map((s: unknown) => String(s).trim()).filter((s: string) => s && !PSEUDO_SOURCE.test(s)))].slice(0, 50) as string[];
   // Stages that start the campaign: a lead joins when it reaches one of these (empty = start new leads, as before).
   const stages = [...new Set((Array.isArray(d?.stages) ? d.stages : []).map((s: unknown) => String(s).trim()).filter(Boolean))].slice(0, 50) as string[];
-  return { name, steps, hoursFrom, hoursTo, dailyLimit, sources, stages, stopOnVisit: d?.stopOnVisit !== false };
+  return { name, steps, hoursFrom, hoursTo, dailyLimit, sources, stages, onCall: d?.onCall === true, stopOnVisit: d?.stopOnVisit !== false };
 }
 
 export async function saveDripCampaign(d: any, ctx: Ctx): Promise<{ id: string }> {
@@ -297,7 +297,7 @@ async function sendWhatsapp(phone: string, step: DripStep, vars: Record<string, 
  * - `isNew` (lead just created): campaigns with no stages ("new-lead" campaigns) fit, source permitting.
  * - a campaign WITH stages fits only when the lead is AT one of those stages (so it starts the moment a lead reaches it).
  */
-async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean }, now: Date): Promise<string> {
+async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean; call?: boolean }, now: Date): Promise<string> {
   try {
     if (!(currentTenant()?.features as any)?.dripCampaigns) return '';
     const leadId = String(lead?.[L.ID] || '');
@@ -308,8 +308,10 @@ async function tryEnroll(lead: any, opts: { stage?: string; isNew: boolean }, no
     const fit = list.find((c) => {
       const wanted = sourceFilter(c);
       if (wanted.length && !wanted.some((s) => s.toLowerCase() === source)) return false;
+      if (opts.call) return !!c.onCall; // a completed call starts only campaigns that asked for calls
       const stages = c.stages || [];
-      return stages.length ? !!stage && stages.some((s) => s.toLowerCase() === stage) : opts.isNew;
+      // a call-triggered campaign with no stages waits for its call — it does not also take every new lead
+      return stages.length ? !!stage && stages.some((s) => s.toLowerCase() === stage) : opts.isNew && !c.onCall;
     });
     if (!fit?.steps.length) return '';
     const phoneLast10 = last10(lead?.[L.PHONE]);
@@ -363,6 +365,9 @@ async function enrollLeadsAtStages(c: DripCampaign, now: Date): Promise<number> 
 
 /** A lead that has just reached `stage` joins the first active campaign targeting that stage. */
 export const enrollOnStage = (lead: any, stage: string, now = new Date()): Promise<string> => tryEnroll(lead, { stage, isNew: false }, now);
+
+/** A completed call with the lead (logged by an RM, or through JustConnect) starts the first active campaign that asked for calls. */
+export const enrollOnCall = (lead: any, now = new Date()): Promise<string> => tryEnroll(lead, { isNew: false, call: true }, now);
 
 /* --------------------------------- sending --------------------------------- */
 
@@ -657,7 +662,7 @@ export async function getDrip(ctx: Ctx) {
   const results = await dripResults(ids);
   return {
     campaigns: rows.map((r) => ({
-      id: r._id, name: r.name, status: r.status, sources: r.sources, stages: r.stages || [], steps: r.steps, hoursFrom: r.hoursFrom, hoursTo: r.hoursTo, dailyLimit: r.dailyLimit, stopOnVisit: r.stopOnVisit, tested: !!r.testedAt, createdBy: r.createdBy,
+      id: r._id, name: r.name, status: r.status, sources: r.sources, stages: r.stages || [], onCall: !!r.onCall, steps: r.steps, hoursFrom: r.hoursFrom, hoursTo: r.hoursTo, dailyLimit: r.dailyLimit, stopOnVisit: r.stopOnVisit, tested: !!r.testedAt, createdBy: r.createdBy,
       stats: { running: n(entered, r._id, 'active'), finished: n(entered, r._id, 'completed'), stopped: n(entered, r._id, 'stopped'), sent: n(logged, r._id, 'sent'), skipped: n(logged, r._id, 'skipped'), failed: n(logged, r._id, 'failed'), ...results.get(r._id)! },
     })),
     whatsapp: await whatsappSetup(),
