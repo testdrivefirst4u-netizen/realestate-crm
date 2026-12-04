@@ -417,6 +417,25 @@ describe('outbound', () => {
     expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.param_data).toEqual({ link: 'https://x/img.jpg', 'Customer Name': 'Ramesh', 'Advisor Name': 'Priya' });
   });
 
+  it("a task send keeps WhatsApp's own message id (wamid), so receipts can find it", async () => {
+    const c = fakeChat360({ task: () => new Response(JSON.stringify({
+      msg: 'message sent',
+      response: { response_id: 'rid-1', response_result: [{ '919876501234': { 'sent status': 'successful', 'delivered status': false, message_id: 'wamid.REAL42' } }] },
+    }), { status: 200 }) });
+    const { message } = await send({ phone: '9876501234', templateName: 'welcome' }, ctx);
+    expect(message.id).toBe('wamid.REAL42');
+    expect(c.to('/service/v1/task').length).toBe(1);
+  });
+
+  it('a delivery receipt heals a drip log that stored the chat row id instead of the wamid', async () => {
+    // an older send: the chat row has its own id, the wamid only as eventId, and the drip log points at the row id
+    await (await col<any>(CFG.COLL.CHAT_MESSAGES)).insertOne({ _id: 'MSG_old1', eventId: 'wamid.OLD1', direction: 'Outbound', phone: '919876501234', phoneLast10: '9876501234', text: 'x', status: 'sent', timestamp: new Date() });
+    await (await col<any>('dripLogs')).insertOne({ _id: 'DL_x1', campaignId: 'DRIP-1', leadId: 'ENQ-1', stepId: 'S1', channel: 'whatsapp', status: 'sent', detail: '', day: '2026-12-04', at: new Date(), providerId: 'MSG_old1' });
+    await handleWebhook({ event_type: 'sent_message_delivered', event_response_id: 'evt-heal', m_id: 'wamid.OLD1', receiver_num: '919876501234' });
+    expect((await (await col<any>('dripLogs')).findOne({ _id: 'DL_x1' }))!.delivery).toBe('delivered');
+    expect((await (await col<any>(CFG.COLL.CHAT_MESSAGES)).findOne({ _id: 'MSG_old1' }))!.status).toBe('delivered');
+  });
+
   it("positional values go out under the template's own variable names, never as numbers Chat360 ignores", async () => {
     const c = fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
       { title: 'drip_three', template_hash: '77c006bc-db72-4640-9d19-dd99f519e8aa', approval_status: '1', template_text: 'Dear {{Customer Name}}, this is {{Advisor Name}} from Amaya.' },

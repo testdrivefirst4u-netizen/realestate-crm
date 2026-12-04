@@ -1065,11 +1065,18 @@ export async function handleWebhook(payload: any): Promise<unknown> {
     let changed = false;
     let known = false;
     if (mid) {
-      const r = await (await msgs()).updateOne({ $or: [{ _id: mid }, { eventId: mid }] }, { $set: { status } });
-      known = r.matchedCount > 0;
-      changed = r.modifiedCount > 0;
-      // a drip-campaign WhatsApp message carries this id: record its delivery / read / failure against that step's log
-      if (status !== 'sent') await (await col('dripLogs')).updateMany({ providerId: mid }, { $set: { delivery: status } } as any).catch(() => undefined);
+      const doc = await (await msgs()).findOne({ $or: [{ _id: mid }, { eventId: mid }] }, { projection: { _id: 1, status: 1 } });
+      known = !!doc;
+      if (doc) {
+        const r = await (await msgs()).updateOne({ _id: doc._id }, { $set: { status } });
+        changed = r.modifiedCount > 0;
+      }
+      // a drip-campaign WhatsApp step carries this message: record its delivery / read / failure on that step's log.
+      // Older logs stored the chat row's own id instead of WhatsApp's, so both ids are matched.
+      if (status !== 'sent') {
+        const ids = [mid, ...(doc && String(doc._id) !== mid ? [String(doc._id)] : [])];
+        await (await col('dripLogs')).updateMany({ providerId: { $in: ids } }, { $set: { delivery: status } } as any).catch(() => undefined);
+      }
     }
     if (outgoingEvent && !known) {
       const r = await saveSentByChat360(payload, phone, type, mid, eventId, providerKey);
@@ -1533,7 +1540,18 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
     const hint = isTemplate ? '' : ' Typed replies only reach customers who messaged you in the last 24 hours — after that, send an approved template.';
     throw upstream(`Chat360 rejected the message (HTTP ${code}): ${shown}.${hint}`);
   }
-  const providerId = truncate(str(parsed.message_id || parsed.m_id || parsed.messages?.[0]?.id || parsed.id || (parsed.data && (parsed.data.message_id || parsed.data.id)) || ''), 200);
+  // The task API answers per recipient: response.response_result[i][phone].message_id is WhatsApp's own id (wamid),
+  // the key delivery / read / failure receipts are reported against. Without it, receipts can never find the message.
+  const taskMsgId = (() => {
+    const rr = (parsed as any)?.response?.response_result;
+    if (!Array.isArray(rr)) return '';
+    for (const entry of rr) for (const v of Object.values(entry || {})) {
+      const id = str((v as any)?.message_id);
+      if (id && !/^null$/i.test(id)) return id;
+    }
+    return '';
+  })();
+  const providerId = truncate(str(parsed.message_id || parsed.m_id || parsed.messages?.[0]?.id || parsed.id || (parsed.data && (parsed.data.message_id || parsed.data.id)) || '') || taskMsgId, 200);
   const lead = d.leadId ? await getLead(String(d.leadId)) : await findLeadByPhone(phone);
   const msgText = isTemplate ? `[Template: ${templateName}] ${params.join(' | ')}` : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
   let msg = await record({

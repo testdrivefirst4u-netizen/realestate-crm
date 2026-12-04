@@ -600,8 +600,11 @@ export const DripCampaignsView: React.FC = () => {
             <div className="space-y-4">
               {/* WhatsApp delivery / read */}
               {activity.data.delivery.sent > 0 && (
-                <section className="grid grid-cols-4 gap-2 rounded-lg bg-[#F7FBFE] border border-[#E3EDF5] p-3 text-center">
-                  {([['WhatsApp sent', activity.data.delivery.sent], ['Delivered', activity.data.delivery.delivered], ['Read', activity.data.delivery.read], ['Failed', activity.data.delivery.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-base font-semibold text-[#0B2A44] tabular-nums">{v.toLocaleString('en-IN')}</dd></div>)}
+                <section className="rounded-lg bg-[#F7FBFE] border border-[#E3EDF5] p-3">
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {([['WhatsApp sent', activity.data.delivery.sent], ['Delivered', activity.data.delivery.delivered], ['Read', activity.data.delivery.read], ['Failed', activity.data.delivery.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-base font-semibold text-[#0B2A44] tabular-nums">{v.toLocaleString('en-IN')}</dd></div>)}
+                  </div>
+                  <p className="mt-2 text-[10.5px] text-[#5E778C]">“Sent” means WhatsApp accepted the message. One that stays undelivered for hours usually could not reach that number (not on WhatsApp, or unreachable) — the exact reason is on your WhatsApp provider’s report for that number.</p>
                 </section>
               )}
               {/* per-step funnel */}
