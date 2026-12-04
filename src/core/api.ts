@@ -407,7 +407,7 @@ export interface DripOverview { campaigns: DripCampaignView[]; whatsapp: { ready
 export interface DripActivityRow { id: string; leadId: string; channel: string; status: string; detail: string; delivery: string; at: string }
 export interface DripFunnelStep { step: number; channel: string; label: string; sent: number; failed: number; skipped: number }
 export interface DripEnrolledLead { leadId: string; name: string; step: number; totalSteps: number; nextAt: string; enrolledAt: string }
-export interface DripActivity { rows: DripActivityRow[]; funnel: DripFunnelStep[]; failReasons: Array<{ reason: string; n: number }>; enrolled: DripEnrolledLead[]; delivery: { sent: number; delivered: number; read: number; failed: number }; failedCount: number }
+export interface DripActivity { rows: DripActivityRow[]; funnel: DripFunnelStep[]; failReasons: Array<{ reason: string; n: number }>; enrolled: DripEnrolledLead[]; delivery: { sent: number; delivered: number; read: number; failed: number; undelivered: number }; failedCount: number }
 /** Search Console (server: modules/searchConsole.ts). */
 export interface SearchConsoleView { connected: boolean; email: string; sites: string[]; siteUrl: string; setupError: string; connectUrl: string }
 export interface SearchRow { name: string; clicks: number; impressions: number; ctr: number; position: number }

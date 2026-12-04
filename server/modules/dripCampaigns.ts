@@ -732,13 +732,24 @@ export async function getDripActivity(d: any) {
   for (const l of await (await col<{ _id: string; name?: string }>(CFG.COLL.LEADS)).find({ _id: { $in: [...new Set(active.map((e) => e.leadId))] } }, { projection: { name: 1 } }).toArray()) names.set(l._id, String(l.name || ''));
   const enrolled = active.map((e) => ({ leadId: e.leadId, name: names.get(e.leadId) || e.leadId, step: e.stepIndex + 1, totalSteps: c?.steps.length || 0, nextAt: e.nextAt ? e.nextAt.toISOString() : '', enrolledAt: e.enrolledAt.toISOString() }));
 
-  // WhatsApp delivery / read receipts recorded against sent messages
+  // WhatsApp delivery / read receipts recorded against sent messages. A receipt normally arrives within seconds;
+  // a message still without one after this long almost always could not reach that number.
+  const RECEIPT_WAIT_MS = 6 * 3600_000;
+  const receiptDue = new Date(Date.now() - RECEIPT_WAIT_MS);
   const dl = await logs.aggregate<{ _id: string; n: number }>([{ $match: { campaignId: id, delivery: { $exists: true } } }, { $group: { _id: '$delivery', n: { $sum: 1 } } }]).toArray();
   const dCount = (s: string) => dl.find((x) => x._id === s)?.n || 0;
-  const delivery = { sent: await logs.countDocuments({ campaignId: id, status: 'sent', channel: 'whatsapp' }), delivered: dCount('delivered') + dCount('read'), read: dCount('read'), failed: dCount('failed') };
+  const delivery = {
+    sent: await logs.countDocuments({ campaignId: id, status: 'sent', channel: 'whatsapp' }),
+    delivered: dCount('delivered') + dCount('read'), read: dCount('read'), failed: dCount('failed'),
+    undelivered: await logs.countDocuments({ campaignId: id, status: 'sent', channel: 'whatsapp', delivery: { $exists: false }, at: { $lt: receiptDue } }),
+  };
 
   return {
-    rows: rows.map((r) => ({ id: r._id, leadId: r.leadId, channel: r.channel, status: r.status, detail: r.detail, delivery: r.delivery || '', at: r.at.toISOString() })),
+    rows: rows.map((r) => ({
+      id: r._id, leadId: r.leadId, channel: r.channel, status: r.status, detail: r.detail,
+      delivery: r.delivery || (r.status === 'sent' && r.channel === 'whatsapp' && r.at < receiptDue ? 'no receipt' : ''),
+      at: r.at.toISOString(),
+    })),
     funnel, failReasons, enrolled, delivery,
     failedCount: await logs.countDocuments({ campaignId: id, status: 'failed' }),
   };

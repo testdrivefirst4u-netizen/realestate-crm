@@ -601,10 +601,10 @@ export const DripCampaignsView: React.FC = () => {
               {/* WhatsApp delivery / read */}
               {activity.data.delivery.sent > 0 && (
                 <section className="rounded-lg bg-[#F7FBFE] border border-[#E3EDF5] p-3">
-                  <div className="grid grid-cols-4 gap-2 text-center">
-                    {([['WhatsApp sent', activity.data.delivery.sent], ['Delivered', activity.data.delivery.delivered], ['Read', activity.data.delivery.read], ['Failed', activity.data.delivery.failed]] as Array<[string, number]>).map(([label, v]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-base font-semibold text-[#0B2A44] tabular-nums">{v.toLocaleString('en-IN')}</dd></div>)}
+                  <div className="grid grid-cols-5 gap-2 text-center">
+                    {([['WhatsApp sent', activity.data.delivery.sent, ''], ['Delivered', activity.data.delivery.delivered, ''], ['Read', activity.data.delivery.read, ''], ['No receipt', activity.data.delivery.undelivered, '#B45309'], ['Failed', activity.data.delivery.failed, '#B42318']] as Array<[string, number, string]>).map(([label, v, warn]) => <div key={label}><dt className="text-[10.5px] text-[#5E778C]">{label}</dt><dd className="text-base font-semibold tabular-nums" style={{ color: v && warn ? warn : '#0B2A44' }}>{v.toLocaleString('en-IN')}</dd></div>)}
                   </div>
-                  <p className="mt-2 text-[10.5px] text-[#5E778C]">“Sent” means WhatsApp accepted the message. One that stays undelivered for hours usually could not reach that number (not on WhatsApp, or unreachable) — the exact reason is on your WhatsApp provider’s report for that number.</p>
+                  <p className="mt-2 text-[10.5px] text-[#5E778C]">“Sent” means WhatsApp accepted the message. <b>No receipt</b> = sent over 6 hours ago and never confirmed delivered — that number is most likely not on WhatsApp or unreachable: have the RM call instead. The exact reason per number is on your WhatsApp provider’s report.</p>
                 </section>
               )}
               {/* per-step funnel */}
@@ -643,7 +643,7 @@ export const DripCampaignsView: React.FC = () => {
                 {!activity.data.rows.length ? <p className="p-4 text-center text-xs text-[#5E778C]">Nothing yet.</p> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[520px] border-collapse text-xs text-[#0B2A44]">
                     <thead><tr className="border-b border-[#D3E3F0] text-left text-[#5E778C]"><th className="p-2 font-medium">When</th><th className="p-2 font-medium">Lead</th><th className="p-2 font-medium">Channel</th><th className="p-2 font-medium">Result</th></tr></thead>
-                    <tbody className="divide-y divide-[#EEF4F9]">{activity.data.rows.map((r) => <tr key={r.id} className="align-top"><td className="whitespace-nowrap p-2">{new Date(r.at).toLocaleString()}</td><td className="p-2">{r.leadId}</td><td className="p-2">{r.status === 'stopped' ? '—' : CHANNELS[r.channel as Channel]?.label}</td><td className="p-2"><span className={cx('font-medium capitalize', r.status === 'failed' && 'text-[#C0392B]')}>{r.status}</span>{r.delivery ? <span className="capitalize text-[#0B6BB0]"> · {r.delivery}</span> : null}{r.detail ? `: ${r.detail}` : ''}</td></tr>)}</tbody>
+                    <tbody className="divide-y divide-[#EEF4F9]">{activity.data.rows.map((r) => <tr key={r.id} className="align-top"><td className="whitespace-nowrap p-2">{new Date(r.at).toLocaleString()}</td><td className="p-2">{r.leadId}</td><td className="p-2">{r.status === 'stopped' ? '—' : CHANNELS[r.channel as Channel]?.label}</td><td className="p-2"><span className={cx('font-medium capitalize', r.status === 'failed' && 'text-[#C0392B]')}>{r.status}</span>{r.delivery ? <span className={cx('capitalize', r.delivery === 'no receipt' ? 'font-semibold text-[#B45309]' : r.delivery === 'failed' ? 'font-semibold text-[#C0392B]' : 'text-[#0B6BB0]')}> · {r.delivery}</span> : null}{r.detail ? `: ${r.detail}` : ''}</td></tr>)}</tbody>
                   </table></div>
                 )}
               </section>
