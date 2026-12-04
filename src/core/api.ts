@@ -87,6 +87,11 @@ export interface BackupInfo {
 /** A device someone is signed in on (server: auth.listUserSessions). */
 export interface DeviceSession { id: string; device: string; ip: string; signedInAt: string; lastActiveAt: string; current: boolean }
 
+/* ---- AI Caller (server/modules/aiCaller.ts) ---- */
+/** The company's own calling bot: its brain, trained in the CRM. */
+export interface AiCallerConfig { enabled: boolean; persona: string; opening: string; goal: string; languages: string; knowledge: string }
+export interface AiCallJobView { _id: string; leadId: string; phone: string; name: string; status: 'queued' | 'calling' | 'done' | 'failed' | 'cancelled'; note: string; createdBy: string; createdAt: string; claimedAt: string; finishedAt: string; outcome?: string; durationSec?: number; callId?: string }
+
 /* ---- Team Chat (server/modules/teamChat.ts) ---- */
 /** A teammate in Team Chat: presence, my unread count from them and our conversation's last line. */
 export interface TeamChatPerson {
@@ -701,6 +706,14 @@ export const api = {
     setStatus: (id: string, status: 'active' | 'paused') => request<{ ok: true }>('waBotStatus', { id, status }),
     remove: (id: string) => request<{ ok: true }>('waBotDelete', { id }),
     simulate: (d: { id: string; rev: number; state?: unknown; text?: string; replyId?: string }) => request<BotSimResult>('waBotSimulate', d, { timeoutMs: 45000 }),
+  },
+
+  aiCaller: {
+    get: () => request<{ config: AiCallerConfig; queue: AiCallJobView[] }>('aiCallerGet'),
+    save: (config: AiCallerConfig) => request<AiCallerConfig>('aiCallerSave', config),
+    simulate: (d: { history: Array<{ role: 'customer' | 'bot'; text: string }>; text: string; leadId?: string }) => request<{ reply: string }>('aiCallSimulate', d, { timeoutMs: 45000 }),
+    queue: (d: { leadId: string; note?: string }) => request<{ id: string }>('aiCallQueue', d),
+    cancel: (id: string) => request<{ ok: true }>('aiCallCancel', { id }),
   },
 
   teamChat: {

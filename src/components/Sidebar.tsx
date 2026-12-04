@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard, Users, CheckSquare, Building2, Settings, ChevronLeft, ChevronRight, LogOut, X,
-  ChartColumn, TrendingUp, FileChartColumn, SquareKanban, CalendarClock, ChartPie, PhoneCall, LayoutTemplate, FolderOpen, ShieldCheck,
+  ChartColumn, TrendingUp, FileChartColumn, SquareKanban, CalendarClock, ChartPie, PhoneCall, PhoneOutgoing, LayoutTemplate, FolderOpen, ShieldCheck,
   Inbox, Send, Megaphone, Globe2, SearchCheck, Binoculars, Store, Droplets, Wallet, Bot, Rocket, MessagesSquare, Handshake, Gauge, ClipboardList, type LucideIcon,
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -69,7 +69,7 @@ function buildGroups(counts: SidebarCounts, direct = false): Group[] {
       { id: 'inbox', label: 'Social Inbox', icon: Inbox, count: counts.unreadSocial, urgent: true },
     ] },
     { id: 'marketing', label: 'Marketing', items: [
-      { id: 'dripcampaigns', label: 'Drip Campaigns', icon: Droplets }, { id: 'whatsappcampaigns', label: 'WhatsApp Campaigns', icon: Rocket }, { id: 'whatsappcredits', label: 'WhatsApp Credits', icon: Wallet }, { id: 'chatbots', label: 'Chatbots', icon: Bot }, { id: 'botanalytics', label: 'Bot Analytics', icon: Gauge }, { id: 'webchat', label: 'Live Chat', icon: MessagesSquare }, { id: 'posts', label: 'Post Scheduler', icon: Send }, { id: 'ads', label: 'Ads Manager', icon: Megaphone }, { id: 'competitors', label: 'Competitor Ads', icon: Binoculars }, { id: 'businessprofile', label: 'Business Profile', icon: Store },
+      { id: 'dripcampaigns', label: 'Drip Campaigns', icon: Droplets }, { id: 'whatsappcampaigns', label: 'WhatsApp Campaigns', icon: Rocket }, { id: 'whatsappcredits', label: 'WhatsApp Credits', icon: Wallet }, { id: 'chatbots', label: 'Chatbots', icon: Bot }, { id: 'callbot', label: 'AI Caller', icon: PhoneOutgoing }, { id: 'botanalytics', label: 'Bot Analytics', icon: Gauge }, { id: 'webchat', label: 'Live Chat', icon: MessagesSquare }, { id: 'posts', label: 'Post Scheduler', icon: Send }, { id: 'ads', label: 'Ads Manager', icon: Megaphone }, { id: 'competitors', label: 'Competitor Ads', icon: Binoculars }, { id: 'businessprofile', label: 'Business Profile', icon: Store },
     ] },
     { id: 'work', label: 'Workspace', items: [
       { id: 'inventory', label: 'Inventory', icon: Building2 }, { id: 'tasks', label: 'Tasks & Notes', icon: CheckSquare, count: counts.tasksPending },

@@ -86,6 +86,7 @@ import { actions as orgActions } from './modules/org';
 import { actions as scorecardActions } from './modules/scorecard';
 import { actions as insightActions } from './modules/insights';
 import { actions as teamChatActions } from './modules/teamChat';
+import { actions as aiCallerActions } from './modules/aiCaller';
 
 export const registry: ActionMap = {
   ...systemActions,
@@ -159,6 +160,7 @@ export const registry: ActionMap = {
   ...scorecardActions,
   ...insightActions,
   ...teamChatActions,
+  ...aiCallerActions,
 };
 
 const STATUS: Record<string, number> = {
