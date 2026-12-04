@@ -735,6 +735,14 @@ export async function getDripActivity(d: any) {
             const delivery = m.sentStatus === 'failed' ? 'failed' : m.read ? 'read' : m.delivered ? 'delivered' : '';
             if (!delivery || delivery === p.delivery) continue;
             await logs.updateOne({ _id: p._id }, { $set: { delivery: delivery as DripLog['delivery'], ...(delivery === 'failed' && m.failureMsg && !p.detail ? { detail: truncate('Meta: ' + m.failureMsg, 300) } : {}) } });
+            // a number WhatsApp cannot reach at all: the RM gets a task to call instead (once per step)
+            if (delivery === 'failed' && /undeliverable/i.test(m.failureMsg) && !(p as any).taskMade) {
+              const lead = await getLead(p.leadId).catch(() => null);
+              if (lead) {
+                await addTask({ name: `WhatsApp can’t reach ${lead[L.NAME]} — call them`, leadId: p.leadId, assignedTo: String(lead[L.RM] || '') || 'Unassigned', datetime: new Date().toISOString() }, SYSTEM_CTX).catch(() => undefined);
+                await logs.updateOne({ _id: p._id }, { $set: { taskMade: true } as any });
+              }
+            }
           }
         }
       }

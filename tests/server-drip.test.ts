@@ -657,3 +657,21 @@ describe('retrying Meta-side failures', () => {
     expect(chatSend).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('undeliverable numbers', () => {
+  it("a 'Message undeliverable' verdict creates one call task for the RM, never twice", async () => {
+    const id = await running([WA]);
+    const a = await newLead();
+    await due(a);
+    await run();
+    await inCo(async () => { await (await col<any>('dripLogs')).updateMany({}, { $set: { at: new Date() } }); });
+    const en = await enrollment(a);
+    reportRows.rows = [{ wamid: '', phoneLast10: en.phoneLast10, sentStatus: 'failed', delivered: false, read: false, failureMsg: 'Message undeliverable', at: new Date() }];
+    await inCo(() => getDripActivity({ id }));
+    await inCo(() => getDripActivity({ id })); // a second open must not add a second task
+    const tasks = await inCo(async () => (await col<any>(CFG.COLL.TASKS)).find({ leadId: a }).toArray());
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].name).toContain('call them');
+    reportRows.rows = [];
+  });
+});
