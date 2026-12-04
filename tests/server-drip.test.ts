@@ -636,3 +636,24 @@ describe("Chat360's delivery report", () => {
     reportRows.rows = [];
   });
 });
+
+describe('retrying Meta-side failures', () => {
+  it('Retry failed also takes steps Meta failed after acceptance, but caps-of-the-day wait 24h', async () => {
+    const { retryDripFailed } = await import('../server/modules/dripCampaigns');
+    const id = await running([WA]);
+    const a = await newLead();
+    const b = await newLead();
+    const dayAgo = new Date(Date.now() - 25 * 3600_000);
+    await inCo(async () => {
+      const logs = await col<any>('dripLogs');
+      // accepted then failed at Meta a day ago (undeliverable): retried now
+      await logs.insertOne({ _id: 'DL_r1', campaignId: id, leadId: a, stepId: (await col<any>('dripCampaigns').then((x) => x.findOne({ _id: id })))!.steps[0].id, channel: 'whatsapp', status: 'sent', delivery: 'failed', detail: 'Meta: Message undeliverable', day: '2026-12-03', at: dayAgo });
+      // frequency-capped TODAY: left alone until the cap lifts
+      await logs.insertOne({ _id: 'DL_r2', campaignId: id, leadId: b, stepId: 'S-x', channel: 'whatsapp', status: 'sent', delivery: 'failed', detail: 'Meta: This message was not delivered to maintain healthy ecosystem engagement.', day: '2026-12-04', at: new Date() });
+    });
+    chatSend.mockClear();
+    const r = await inCo(() => retryDripFailed({ id }, ctx));
+    expect(r.resent).toBe(1);
+    expect(chatSend).toHaveBeenCalledTimes(1);
+  });
+});

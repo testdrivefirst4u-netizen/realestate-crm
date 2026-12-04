@@ -796,7 +796,11 @@ export async function retryDripFailed(d: any, ctx: Ctx): Promise<{ resent: numbe
   const c = await (await campaignsCol()).findOne({ _id: String(d?.id || '') });
   if (!c) throw fail('NOT_FOUND', 'Campaign not found');
   const now = new Date();
-  const failed = await (await logsCol()).find({ campaignId: c._id, status: 'failed', at: { $gte: new Date(now.getTime() - 7 * 24 * 3600_000) } }).sort({ at: -1 }).limit(300).toArray();
+  // failed at send time, OR accepted but failed at Meta afterwards (delivery receipts / Chat360's report)
+  const failed = (await (await logsCol()).find({ campaignId: c._id, at: { $gte: new Date(now.getTime() - 7 * 24 * 3600_000) }, $or: [{ status: 'failed' }, { status: 'sent', delivery: 'failed' }] }).sort({ at: -1 }).limit(300).toArray())
+    // Meta's marketing-frequency cap ("healthy ecosystem engagement") lifts on its own: retrying the same day
+    // just fails again, so those wait a day before a retry takes them
+    .filter((f) => !(/ecosystem engagement/i.test(f.detail) && now.getTime() - f.at.getTime() < 24 * 3600_000));
   const stepById = new Map(c.steps.map((s) => [s.id, s]));
   const done = new Set<string>();
   const logs = await logsCol();
