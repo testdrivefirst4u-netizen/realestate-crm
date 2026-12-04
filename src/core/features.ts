@@ -137,14 +137,14 @@ export function featuresForPackages(ids: string[]): Partial<Record<FeatureName, 
  * terminology are a later phase (the funnel/won-loss logic is tied to the real-estate stages today).
  */
 export const SECTORS: Array<{ id: string; label: string; packages: string[]; pipeline: string[]; sources: string[] }> = [
-  { id: 'realestate', label: 'Real Estate', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Open', 'Warm', 'Hot', 'Qualified', 'Site visit', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  { id: 'automobile', label: 'Automobile', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked', 'Delivered', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  { id: 'healthcare', label: 'Healthcare / Clinic', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Appointment', 'Consulted', 'In treatment', 'Follow-up', 'Closed'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  { id: 'education', label: 'Education / Coaching', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Enquiry', 'Counselling', 'Demo', 'Enrolled', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  { id: 'hospitality', label: 'Hospitality / Hotel', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Stayed', 'Closed', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Google', 'Facebook', 'Instagram'] },
-  { id: 'retail', label: 'Retail / Showroom', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Quote sent', 'Purchased', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  { id: 'finance', label: 'Financial Services', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Documents', 'Under review', 'Approved', 'Disbursed', 'Rejected'], sources: ['Website', 'Referral', 'Facebook', 'Google'] },
-  { id: 'other', label: 'Other', packages: ['crm'], pipeline: ['New', 'Enquiry', 'Qualified', 'Won', 'Lost'], sources: ['Website', 'Walk-in', 'Referral'] },
+  { id: 'realestate', label: 'Real Estate', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Open', 'Warm', 'Hot', 'Qualified', 'Site visit', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  { id: 'automobile', label: 'Automobile', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked', 'Delivered', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  { id: 'healthcare', label: 'Healthcare / Clinic', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Appointment', 'Consulted', 'In treatment', 'Follow-up', 'Closed'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  { id: 'education', label: 'Education / Coaching', packages: ['crm', 'whatsapp', 'chatbot'], pipeline: ['New', 'Enquiry', 'Counselling', 'Demo', 'Enrolled', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  { id: 'hospitality', label: 'Hospitality / Hotel', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Stayed', 'Closed', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Google', 'Facebook', 'Instagram', 'BTL'] },
+  { id: 'retail', label: 'Retail / Showroom', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Quote sent', 'Purchased', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  { id: 'finance', label: 'Financial Services', packages: ['crm', 'whatsapp'], pipeline: ['New', 'Enquiry', 'Documents', 'Under review', 'Approved', 'Disbursed', 'Rejected'], sources: ['Website', 'Referral', 'Facebook', 'Google', 'BTL'] },
+  { id: 'other', label: 'Other', packages: ['crm'], pipeline: ['New', 'Enquiry', 'Qualified', 'Won', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'BTL'] },
 ];
 export const SECTOR_IDS = SECTORS.map((s) => s.id);
 export const sectorById = (id: string | null | undefined) => SECTORS.find((s) => s.id === id) || null;
@@ -173,13 +173,13 @@ export function sectorLabel(sector: string | null | undefined, key: 'leads' | 'i
  * stages change per vertical. Real estate has no entry here and keeps the built-in defaults (config DEFAULT_OPTIONS).
  */
 export const SECTOR_STAGE_PIPELINES: Record<string, { stages: string[]; funnel: string[]; sources: string[] }> = {
-  automobile: { funnel: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked'], stages: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'OLX'] },
-  healthcare: { funnel: ['New', 'Enquiry', 'Appointment', 'Consulted', 'Booked'], stages: ['New', 'Enquiry', 'Appointment', 'Consulted', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  education: { funnel: ['New', 'Enquiry', 'Counselling', 'Demo', 'Booked'], stages: ['New', 'Enquiry', 'Counselling', 'Demo', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  hospitality: { funnel: ['New', 'Enquiry', 'Quote sent', 'Booked'], stages: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Google', 'Facebook', 'Instagram'] },
-  retail: { funnel: ['New', 'Enquiry', 'Quote sent', 'Booked'], stages: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google'] },
-  finance: { funnel: ['New', 'Enquiry', 'Documents', 'Under review', 'Booked'], stages: ['New', 'Enquiry', 'Documents', 'Under review', 'Booked', 'Lost'], sources: ['Website', 'Referral', 'Facebook', 'Google'] },
-  other: { funnel: ['New', 'Enquiry', 'Qualified', 'Booked'], stages: ['New', 'Enquiry', 'Qualified', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral'] },
+  automobile: { funnel: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked'], stages: ['New', 'Enquiry', 'Test drive', 'Negotiation', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'OLX', 'BTL'] },
+  healthcare: { funnel: ['New', 'Enquiry', 'Appointment', 'Consulted', 'Booked'], stages: ['New', 'Enquiry', 'Appointment', 'Consulted', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  education: { funnel: ['New', 'Enquiry', 'Counselling', 'Demo', 'Booked'], stages: ['New', 'Enquiry', 'Counselling', 'Demo', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  hospitality: { funnel: ['New', 'Enquiry', 'Quote sent', 'Booked'], stages: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Google', 'Facebook', 'Instagram', 'BTL'] },
+  retail: { funnel: ['New', 'Enquiry', 'Quote sent', 'Booked'], stages: ['New', 'Enquiry', 'Quote sent', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'Facebook', 'Instagram', 'Google', 'BTL'] },
+  finance: { funnel: ['New', 'Enquiry', 'Documents', 'Under review', 'Booked'], stages: ['New', 'Enquiry', 'Documents', 'Under review', 'Booked', 'Lost'], sources: ['Website', 'Referral', 'Facebook', 'Google', 'BTL'] },
+  other: { funnel: ['New', 'Enquiry', 'Qualified', 'Booked'], stages: ['New', 'Enquiry', 'Qualified', 'Booked', 'Lost'], sources: ['Website', 'Walk-in', 'Referral', 'BTL'] },
 };
 /** The sector's pipeline, or null for real estate (and unknown sectors) which use the built-in defaults. */
 export const pipelineFor = (sector: string | null | undefined) => SECTOR_STAGE_PIPELINES[String(sector || '')] || null;
