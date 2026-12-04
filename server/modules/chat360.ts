@@ -289,6 +289,64 @@ const sampleUrlCache = new Map<string, { url: string; at: number }>();
  * no attachment was provided. Meta refuses a media-header template without a link ("Either one of media ID or link must
  * be present"), and Chat360 does not substitute the sample by itself. '' when the template has no media header or sample.
  */
+/* ------------------------- task delivery report ------------------------- */
+
+export interface TaskReportRow {
+  wamid: string;
+  phoneLast10: string;
+  /** 'failed' | 'successful' as Chat360 reports it. */
+  sentStatus: string;
+  delivered: boolean;
+  read: boolean;
+  /** Meta's exact reason on a failed row ('' otherwise). */
+  failureMsg: string;
+  at: Date | null;
+}
+
+const reportCache = new Map<string, { at: number; rows: TaskReportRow[] }>();
+
+/**
+ * Chat360's per-recipient report for one template's task sends (GET /service/v1/record, Api-Key auth) — the data
+ * behind its dashboard table. This is where per-number FAILURES live: Chat360 webhooks delivered/read but never
+ * failed, so without this report a dead send just looks "sent". Cached 5 minutes; [] on any error.
+ */
+export async function taskReport(templateName: string, days = 7): Promise<TaskReportRow[]> {
+  const key = tenantKey('tplreport:' + String(templateName || '').toLowerCase());
+  const hit = reportCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.rows;
+  const rows: TaskReportRow[] = [];
+  try {
+    const cfg = await chatCfg();
+    if (!cfg.apiKey) return [];
+    const templateId = await templateIdFor(cfg, templateName);
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const qs = (page: number) => `?end_date=${day(new Date(Date.now() + 86400_000))}&start_date=${day(new Date(Date.now() - days * 86400_000))}&task_name=whatsapp_push_notification&template_id=${encodeURIComponent(templateId)}&page=${page}&gap=200&search=`;
+    for (let page = 1; page <= 5; page++) {
+      const res = await fetchWithTimeout(joinUrl(cfg.baseUrl, '/service/v1/record') + qs(page), { method: 'GET', headers: apiKeyHeaders(cfg) });
+      if (!res.ok) break;
+      const parsed = safeJsonParse<any>(await res.text(), null);
+      const records = Array.isArray(parsed?.records) ? parsed.records : [];
+      for (const r of records) {
+        const createdOn = str(r?.created_on);
+        rows.push({
+          wamid: str(r?.response?.messages?.[0]?.id),
+          phoneLast10: str(r?.number).replace(/\D/g, '').slice(-10),
+          sentStatus: str(r?.sent_status).toLowerCase(),
+          delivered: r?.delivered_status === true,
+          read: r?.read_status === true,
+          failureMsg: truncate(str(r?.failure_msg || r?.response?.failure_msg), 300),
+          at: createdOn ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(createdOn) ? createdOn : createdOn + 'Z') : null,
+        });
+      }
+      if (!records.length || page >= Number(parsed?.total_page || 1)) break;
+    }
+  } catch {
+    /* the report is best-effort: webhooks and the no-receipt flag still stand */
+  }
+  reportCache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
 export async function templateSampleUrl(name: string): Promise<string> {
   const key = tenantKey('tplsample:' + String(name || '').toLowerCase());
   const hit = sampleUrlCache.get(key);

@@ -12,7 +12,8 @@ import { fillVars, maybeRunDrip, nextOpen, runDripDue, saveDripCampaign, saveDri
 
 const chatSend = vi.hoisted(() => vi.fn(async () => ({ message: {} })));
 const mailSend = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock('../server/modules/chat360', async (orig) => ({ ...(await orig<any>()), send: chatSend }));
+const reportRows = vi.hoisted(() => ({ rows: [] as any[] }));
+vi.mock('../server/modules/chat360', async (orig) => ({ ...(await orig<any>()), send: chatSend, taskReport: vi.fn(async () => reportRows.rows) }));
 vi.mock('nodemailer', () => ({ default: { createTransport: vi.fn(() => ({ sendMail: mailSend })) } }));
 vi.mock('dns/promises', () => ({ default: { lookup: vi.fn(async (h: string) => [{ address: h === 'inside.example.com' ? '10.0.0.5' : '93.184.216.34', family: 4 }]) } }));
 
@@ -603,5 +604,35 @@ describe('stage handover', () => {
     const rows = await inCo(async () => (await col<any>('dripEnrollments')).find({ leadId }).toArray());
     expect(rows).toHaveLength(1); // still only the welcome series, untouched
     expect(rows[0].status).toBe('active');
+  });
+});
+
+describe("Chat360's delivery report", () => {
+  it('opening Activity stamps failures from the report, with Meta\'s reason', async () => {
+    const id = await running([WA]);
+    const a = await newLead();
+    await due(a);
+    await run();
+    const en = await enrollment(a);
+    await inCo(async () => { await (await col<any>('dripLogs')).updateMany({}, { $set: { at: new Date() } }); });
+    reportRows.rows = [{ wamid: 'wamid.R1', phoneLast10: en.phoneLast10, sentStatus: 'failed', delivered: false, read: false, failureMsg: 'Message undeliverable', at: new Date() }];
+    const act = await inCo(() => getDripActivity({ id }));
+    expect(act.delivery.failed).toBe(1);
+    const row = act.rows.find((r: any) => r.leadId === a && r.status === 'sent');
+    expect(row).toMatchObject({ delivery: 'failed', detail: 'Meta: Message undeliverable' });
+    reportRows.rows = [];
+  });
+
+  it('a successful-and-delivered report row marks the step delivered', async () => {
+    const id = await running([WA]);
+    const a = await newLead();
+    await due(a);
+    await run();
+    const en = await enrollment(a);
+    await inCo(async () => { await (await col<any>('dripLogs')).updateMany({}, { $set: { at: new Date() } }); });
+    reportRows.rows = [{ wamid: '', phoneLast10: en.phoneLast10, sentStatus: 'successful', delivered: true, read: false, failureMsg: '', at: new Date() }];
+    const act = await inCo(() => getDripActivity({ id }));
+    expect(act.delivery.delivered).toBe(1);
+    reportRows.rows = [];
   });
 });

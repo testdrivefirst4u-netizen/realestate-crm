@@ -715,6 +715,31 @@ export async function getDripActivity(d: any) {
   const id = String(d?.id || '');
   const c = await (await campaignsCol()).findOne({ _id: id });
   const logs = await logsCol();
+  // Chat360's own per-number report settles what receipts never say: FAILURES, with Meta's exact reason
+  // ("Message undeliverable", the marketing-frequency cap, …). Best-effort, cached 5 min inside taskReport.
+  if (c && (currentTenant()?.features as any)?.chat360) {
+    try {
+      const pending = await logs.find({ campaignId: id, channel: 'whatsapp', status: 'sent', at: { $gte: new Date(Date.now() - 7 * 86400_000) }, delivery: { $nin: ['read', 'failed'] } }).limit(300).toArray();
+      if (pending.length) {
+        const { taskReport } = await import('./chat360');
+        const names = [...new Set(c.steps.filter((s) => s.channel === 'whatsapp' && s.template).map((s) => s.template))];
+        const report = (await Promise.all(names.map((n) => taskReport(n)))).flat();
+        if (report.length) {
+          const byWamid = new Map(report.filter((r) => r.wamid).map((r) => [r.wamid, r]));
+          const phones = new Map((await (await col<any>(CFG.COLL.LEADS)).find({ _id: { $in: [...new Set(pending.map((p) => p.leadId))] } }, { projection: { phoneLast10: 1 } }).toArray()).map((l: any) => [String(l._id), String(l.phoneLast10 || '')]));
+          for (const p of pending) {
+            const phone = phones.get(p.leadId) || '';
+            const m = (p.providerId && byWamid.get(p.providerId))
+              || report.find((r) => phone && r.phoneLast10 === phone && r.at && Math.abs(r.at.getTime() - p.at.getTime()) < 15 * 60_000);
+            if (!m) continue;
+            const delivery = m.sentStatus === 'failed' ? 'failed' : m.read ? 'read' : m.delivered ? 'delivered' : '';
+            if (!delivery || delivery === p.delivery) continue;
+            await logs.updateOne({ _id: p._id }, { $set: { delivery: delivery as DripLog['delivery'], ...(delivery === 'failed' && m.failureMsg && !p.detail ? { detail: truncate('Meta: ' + m.failureMsg, 300) } : {}) } });
+          }
+        }
+      }
+    } catch { /* the report is best-effort: webhooks and the no-receipt flag still stand */ }
+  }
   const rows = await logs.find({ campaignId: id }).sort({ at: -1 }).limit(100).toArray();
 
   // per-step funnel: how many were sent / failed / skipped at each step, in step order
