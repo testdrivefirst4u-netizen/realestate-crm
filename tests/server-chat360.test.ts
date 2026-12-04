@@ -576,6 +576,8 @@ describe('outbound', () => {
 
   it('templateParamData names the variables, numbering plain ones by their place among the plain ones', () => {
     expect(templateParamData(['first_name=Meera', 'Sat', ' unit = 2 BHK '])).toEqual({ first_name: 'Meera', '1': 'Sat', unit: '2 BHK' });
+    // a numbered template's keys are its sample texts, angle brackets included (Chat360 View Code)
+    expect(templateParamData(['link=https://x/y.jpg', '<Customer Name>=Ravi Kumar', '<Advisor Name>=Priya'])).toEqual({ link: 'https://x/y.jpg', '<Customer Name>': 'Ravi Kumar', '<Advisor Name>': 'Priya' });
   });
 
   it('test() checks the key (sending nothing), the number and the login for real', async () => {

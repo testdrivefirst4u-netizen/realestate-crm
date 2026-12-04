@@ -438,9 +438,10 @@ export function templateParamData(params: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   let nth = 0;
   for (const p of params) {
-    // a Chat360 param name may contain spaces (e.g. "Customer Name=Ramesh"); anything without a name is positional,
+    // a Chat360 param name may contain spaces, and for a numbered template ({{1}}, {{2}}) its keys are the sample
+    // texts WITH their angle brackets (e.g. "<Customer Name>=Ramesh"); anything without a name is positional,
     // numbered by its place among the positional values (a named entry like link= must not shift the numbering)
-    const m = /^\s*([A-Za-z_][A-Za-z0-9_ ]{0,63})=(.*)$/s.exec(p);
+    const m = /^\s*(<?[A-Za-z_][A-Za-z0-9_ ]{0,78}>?)=(.*)$/s.exec(p);
     if (m) out[m[1].trim()] = m[2].trim();
     else out[String(++nth)] = p;
   }
