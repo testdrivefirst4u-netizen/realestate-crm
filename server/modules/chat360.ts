@@ -509,6 +509,30 @@ export async function templateMessageText(name: string, data: Record<string, str
 }
 
 /**
+ * Sends from before the filled-body change stored the raw send line ("[Template: x] key=value | …"). Fill those
+ * when their thread is read, and keep the healed text, so each message is healed once.
+ */
+const LEGACY_TEMPLATE_TEXT = /^\[Template: ([\w.-]{1,100})\] (.+)$/s;
+async function healLegacyTemplateTexts(rows: any[]): Promise<void> {
+  for (const r of rows) {
+    if (str(r.direction) !== 'Outbound' || str(r.messageType) !== 'template') continue;
+    const m = LEGACY_TEMPLATE_TEXT.exec(str(r.text));
+    if (!m) continue;
+    const params = m[2].split(' | ');
+    if (!params.some((p) => p.includes('='))) continue; // a "v1 · v2" fallback line: positions unknowable, leave it
+    let filled = '';
+    try {
+      filled = await templateMessageText(m[1], templateParamData(params), params);
+    } catch {
+      return; // Chat360 unreachable: keep the stored lines, try again on the next open
+    }
+    if (!filled || filled.startsWith('[Template:')) continue; // body not readable for this template
+    r.text = filled;
+    await (await msgs()).updateOne({ _id: r._id, text: m[0] }, { $set: { text: filled } }).catch(() => undefined);
+  }
+}
+
+/**
  * Chat360's task API fills NAMED variables; a numbered key it does not know is ignored and the template's sample
  * text goes out instead ("Dear <Customer Name>" to a real lead). So plain positional values are mapped onto the
  * template's own variable names, first value → first variable. Named entries, and templates whose variables are
@@ -667,6 +691,7 @@ export async function messages(phone: string): Promise<any[]> {
   // messages share the same timestamp — Chat360 stamps only to the minute, so same-minute bursts would
   // otherwise come back in an undefined order and appear shuffled in the thread.
   const rows = await (await msgs()).find({ phoneLast10: key }).sort({ timestamp: -1, createdAt: -1, _id: -1 }).limit(2000).toArray();
+  await healLegacyTemplateTexts(rows).catch(() => undefined);
   return rows.reverse().map(serializeMsg);
 }
 

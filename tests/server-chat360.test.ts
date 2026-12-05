@@ -445,6 +445,24 @@ describe('outbound', () => {
     expect(c.to('/service/v1/task').length).toBe(1);
   });
 
+  it('a message stored before the filled-body fix is healed when its thread is read, and the heal is kept', async () => {
+    fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
+      { title: 'drip_heal', template_hash: '99c006bc-db72-4640-9d19-dd99f519e8cc', approval_status: '1', template_text: 'Dear {{1}}, this is {{2}} from Amaya.' },
+    ] }), { status: 200 }) });
+    const coll = await col<any>(CFG.COLL.CHAT_MESSAGES);
+    await coll.insertMany([
+      // the pre-fix stored send line (raw params joined with " | ")
+      { _id: 'LG1', direction: 'Outbound', messageType: 'template', phone: '+919111100002', phoneLast10: '9111100002', text: '[Template: drip_heal] link=https://x/y.jpg | <Customer Name>=Rajiv Bohra | <Advisor Name>=Rahul Macharla', status: 'sent', timestamp: new Date(), createdAt: new Date() },
+      // a values-only fallback line has no key=value mapping → left as stored
+      { _id: 'LG2', direction: 'Outbound', messageType: 'template', phone: '+919111100002', phoneLast10: '9111100002', text: '[Template: drip_heal] Rajiv · Rahul', status: 'sent', timestamp: new Date(), createdAt: new Date() },
+    ]);
+    const all = await messages('9111100002');
+    expect(all.find((m) => m.id === 'LG1')!.text).toBe('Dear Rajiv Bohra, this is Rahul Macharla from Amaya.');
+    expect(all.find((m) => m.id === 'LG2')!.text).toBe('[Template: drip_heal] Rajiv · Rahul');
+    // persisted: the next read needs no template lookup
+    expect((await coll.findOne({ _id: 'LG1' }))!.text).toBe('Dear Rajiv Bohra, this is Rahul Macharla from Amaya.');
+  });
+
   it("positional values go out under the template's own variable names, never as numbers Chat360 ignores", async () => {
     const c = fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
       { title: 'drip_three', template_hash: '77c006bc-db72-4640-9d19-dd99f519e8aa', approval_status: '1', template_text: 'Dear {{Customer Name}}, this is {{Advisor Name}} from Amaya.' },
