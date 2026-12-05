@@ -1152,6 +1152,7 @@ function mediaKind(m: Chat360Message): 'image' | 'video' | 'audio' | 'document' 
   if (type === 'image' || type === 'sticker' || /\.(jpe?g|png|webp|gif)$/.test(url)) return 'image';
   if (type === 'video' || /\.(mp4|3gp|mov)$/.test(url)) return 'video';
   if (type === 'audio' || type === 'voice' || /\.(mp3|ogg|opus|m4a|aac|amr)$/.test(url)) return 'audio';
+  if (type === 'template' && !/\.(pdf|docx?|xlsx?|pptx?|zip)$/.test(url)) return 'image'; // a template's header is a picture unless the link says otherwise
   return 'document';
 }
 

@@ -442,7 +442,17 @@ describe('outbound', () => {
     ] }), { status: 200 }) });
     const { message } = await send({ phone: '9876501234', templateName: 'drip_four', params: ['link=https://x/y.jpg', '<Customer Name>=Gayathri M', '<Advisor Name>=Rahul Macharla'] }, ctx);
     expect(message.text).toBe('Dear Gayathri M, this is Rahul Macharla from Amaya.');
+    expect(message.mediaUrl).toBe('https://x/y.jpg'); // the header image shows in the bubble, like on the customer's phone
     expect(c.to('/service/v1/task').length).toBe(1);
+  });
+
+  it("a media template sent without a link shows the template's own sample image in the thread", async () => {
+    fakeChat360({ maketemplate: () => new Response(JSON.stringify({ data: [
+      { title: 'drip_img2', template_hash: 'ddc006bc-db72-4640-9d19-dd99f519e8dd', approval_status: '1', template_type: 'image', template_text: 'Hi {{1}}', sample_url: 'https://cdn.example.com/sample.jpg' },
+    ] }), { status: 200 }) });
+    const { message } = await send({ phone: '9876501234', templateName: 'drip_img2', params: ['Meera'] }, ctx);
+    expect(message.text).toBe('Hi Meera');
+    expect(message.mediaUrl).toBe('https://cdn.example.com/sample.jpg');
   });
 
   it('a message stored before the filled-body fix is healed when its thread is read, and the heal is kept', async () => {
@@ -458,9 +468,12 @@ describe('outbound', () => {
     ]);
     const all = await messages('9111100002');
     expect(all.find((m) => m.id === 'LG1')!.text).toBe('Dear Rajiv Bohra, this is Rahul Macharla from Amaya.');
+    expect(all.find((m) => m.id === 'LG1')!.mediaUrl).toBe('https://x/y.jpg'); // the header image is recovered from the stored link
     expect(all.find((m) => m.id === 'LG2')!.text).toBe('[Template: drip_heal] Rajiv · Rahul');
     // persisted: the next read needs no template lookup
-    expect((await coll.findOne({ _id: 'LG1' }))!.text).toBe('Dear Rajiv Bohra, this is Rahul Macharla from Amaya.');
+    const kept = await coll.findOne({ _id: 'LG1' });
+    expect(kept!.text).toBe('Dear Rajiv Bohra, this is Rahul Macharla from Amaya.');
+    expect(kept!.mediaUrl).toBe('https://x/y.jpg');
   });
 
   it("positional values go out under the template's own variable names, never as numbers Chat360 ignores", async () => {
@@ -646,7 +659,10 @@ describe('outbound', () => {
         : new Response('{"detail":"Authentication credentials were not provided."}', { status: 401 })),
     });
     await send({ phone: '9876501234', templateName: 'welcome_v2' }, ctx);
-    expect(c.to('/service/template/data')).toHaveLength(2);
+    // the list is tried with the API key first, then once more with the login token (the sample-image lookup may add more)
+    const lookups = c.to('/service/template/data');
+    expect((lookups[0].init.headers as any).Authorization).toMatch(/^Api-Key /);
+    expect((lookups[1].init.headers as any).Authorization).toMatch(/^Bearer /);
     expect(JSON.parse(String(c.to('/service/v1/task')[0].init.body)).task_body[0].template_data.template_id).toBe(TEMPLATE_ID);
   });
 });

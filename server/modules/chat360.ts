@@ -520,15 +520,18 @@ async function healLegacyTemplateTexts(rows: any[]): Promise<void> {
     if (!m) continue;
     const params = m[2].split(' | ');
     if (!params.some((p) => p.includes('='))) continue; // a "v1 · v2" fallback line: positions unknowable, leave it
+    const data = templateParamData(params);
     let filled = '';
     try {
-      filled = await templateMessageText(m[1], templateParamData(params), params);
+      filled = await templateMessageText(m[1], data, params);
     } catch {
       return; // Chat360 unreachable: keep the stored lines, try again on the next open
     }
     if (!filled || filled.startsWith('[Template:')) continue; // body not readable for this template
+    const link = !str(r.mediaUrl) && /^https?:\/\//i.test(str(data.link)) ? str(data.link) : ''; // the header image the customer saw
     r.text = filled;
-    await (await msgs()).updateOne({ _id: r._id, text: m[0] }, { $set: { text: filled } }).catch(() => undefined);
+    if (link) r.mediaUrl = link;
+    await (await msgs()).updateOne({ _id: r._id, text: m[0] }, { $set: { text: filled, ...(link ? { mediaUrl: link } : {}) } }).catch(() => undefined);
   }
 }
 
@@ -1680,10 +1683,13 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
   const providerId = truncate(str(parsed.message_id || parsed.m_id || parsed.messages?.[0]?.id || parsed.id || (parsed.data && (parsed.data.message_id || parsed.data.id)) || '') || taskMsgId, 200);
   const lead = d.leadId ? await getLead(String(d.leadId)) : await findLeadByPhone(phone);
   const msgText = isTemplate ? await templateMessageText(templateName, paramData, params) : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
+  // a template's header image goes to the customer via the `link` param (or the template's sample) — keep it on
+  // the message so the chat thread shows the picture the customer saw, not just the body text
+  const tplMediaUrl = isTemplate ? (/^https?:\/\//i.test(str(paramData.link)) ? str(paramData.link) : UUID_RE.test(templateName) ? '' : await templateSampleUrl(templateName).catch(() => '')) : '';
   let msg = await record({
     id: providerId || undefined, eventId: providerId, dedupeKey: providerId || undefined, direction: 'Outbound', phone,
     contactName: lead ? lead[L.NAME] || '' : truncate(String(d.contactName || ''), 120), leadId: lead ? lead[L.ID] || '' : '',
-    text: msgText, status: 'sent', agent: ctx.user?.name || '', type: isTemplate ? 'template' : fileKind || 'text', mediaUrl: fileId ? `/api/files/${fileId}` : '', raw: parsed,
+    text: msgText, status: 'sent', agent: ctx.user?.name || '', type: isTemplate ? 'template' : fileKind || 'text', mediaUrl: fileId ? `/api/files/${fileId}` : tplMediaUrl, raw: parsed,
   });
   if (!msg) {
     // The provider id was already recorded (e.g. its webhook arrived first) — return that row.
