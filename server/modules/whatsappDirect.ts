@@ -556,6 +556,20 @@ async function templateComponents(t: TemplateDoc, params: string[], named: boole
   return components.length ? { components } : {};
 }
 
+/** The template's body with the values in place — what the customer actually reads ('' when the body is unknown). */
+const filledTemplateBody = (t: TemplateDoc, params: string[]): string =>
+  str(t.body).replace(/\{\{\s*([\w]+)\s*\}\}/g, (all, k) => {
+    const i = t.paramNames.indexOf(k);
+    return i >= 0 && params[i] !== undefined ? params[i] : all;
+  });
+
+/** The synced template's body + header kind, for filling legacy chat lines (chat360.ts heal). Null when unknown. */
+export async function directTemplateInfo(name: string): Promise<{ body: string; headerMedia: string } | null> {
+  if (!(await connection())) return null;
+  const t = await (await templatesCol()).findOne({ name: String(name || '').toLowerCase().trim() });
+  return t ? { body: str(t.body), headerMedia: t.headerMedia || '' } : null;
+}
+
 /* ---------------------------------- send ----------------------------------- */
 
 /** The same promise as Chat360's send: the message goes out, is saved to the chat and the lead's timeline, and comes back. */
@@ -580,10 +594,14 @@ export async function sendDirect(d: any, ctx: Ctx): Promise<{ message: any }> {
 
   const body: Record<string, unknown> = { messaging_product: 'whatsapp', recipient_type: 'individual', to: phone };
   let expected: Category = 'service';
+  let tplText = ''; // the filled body — what the customer reads in the chat thread
+  let tplMediaUrl = ''; // the header picture the customer saw
   if (isTemplate) {
     const headerFileId = str(d.headerFileId);
     const t = await templateToSend(templateName, str(d.templateLanguage), !!headerFileId);
     expected = normalizeCategory(t.category);
+    tplText = truncate(filledTemplateBody(t, params), 1500);
+    if (t.headerMedia === 'image' && headerFileId) tplMediaUrl = `/api/files/${headerFileId}`;
     if (params.length !== t.paramNames.length) throw fail('VALIDATION', `The template ${t.name} needs ${t.paramNames.length} value${t.paramNames.length === 1 ? '' : 's'}, and ${params.length} ${params.length === 1 ? 'was' : 'were'} given.`);
     if (params.some((p) => !p.trim())) throw fail('VALIDATION', `Fill in every value of the template ${t.name}.`);
     const named = t.paramNames.some((n) => !/^\d+$/.test(n));
@@ -624,11 +642,11 @@ export async function sendDirect(d: any, ctx: Ctx): Promise<{ message: any }> {
   const campaignId = ctx.user?.id === 'SYSTEM' ? str(d.campaignId) : '';
   const providerId = truncate(str(parsed?.messages?.[0]?.id), 200);
   const lead = d.leadId ? await getLead(String(d.leadId)) : await findLeadByPhone(phone);
-  const msgText = interactive ? [text, ...(interactive.options || []).map((o: any) => `• ${o.label}`)].join('\n') : isTemplate ? `[Template: ${templateName}] ${params.join(' | ')}` : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
+  const msgText = interactive ? [text, ...(interactive.options || []).map((o: any) => `• ${o.label}`)].join('\n') : isTemplate ? tplText || `[Template: ${templateName}] ${params.join(' | ')}` : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
   const msg = await record({
     id: providerId || undefined, eventId: providerId, dedupeKey: providerId || undefined, direction: 'Outbound', phone,
     contactName: lead ? lead[L.NAME] || '' : truncate(String(d.contactName || ''), 120), leadId: lead ? lead[L.ID] || '' : '',
-    text: msgText, status: 'sent', agent: ctx.user?.name || '', type: isTemplate ? 'template' : fileKind || 'text', mediaUrl: fileId ? `/api/files/${fileId}` : '', raw: parsed,
+    text: msgText, status: 'sent', agent: ctx.user?.name || '', type: isTemplate ? 'template' : fileKind || 'text', mediaUrl: fileId ? `/api/files/${fileId}` : tplMediaUrl, raw: parsed,
     extra: { channel: 'direct', ...(campaignId ? { campaignId } : {}), ...(hold ? { creditTracked: true, creditHold: hold.units, creditCategory: expected, creditTemplate: templateName || (ctx.user?.name === 'Chatbot' ? 'Chatbot' : '') } : {}) },
   });
   const saved = msg || { id: providerId, eventId: providerId, direction: 'Outbound', phone, text: msgText, status: 'sent', timestamp: new Date().toISOString(), contactName: lead ? lead[L.NAME] || '' : '', leadId: lead ? lead[L.ID] || '' : '' };

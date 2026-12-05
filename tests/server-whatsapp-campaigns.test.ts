@@ -382,6 +382,9 @@ describe('a template with a picture', () => {
     await started(phones(1), { template: 'pic', params: [], headerFileId: fileId });
     await run();
     expect(sent[0].template.components[0]).toMatchObject({ type: 'header', parameters: [{ type: 'image', image: { link: expect.stringContaining(fileId) } }] });
+    // the chat thread shows the picture and the words, not a raw "[Template: pic]" line
+    const row = await inCo(async () => (await col<any>(CFG.COLL.CHAT_MESSAGES)).findOne({ messageType: 'template' }));
+    expect(row).toMatchObject({ text: 'See this', mediaUrl: `/api/files/${fileId}` });
   });
   it('another kind of file is refused', async () => {
     const other = await inCo(() => saveFile({ category: 'Lead documents', name: 'id.png', mime: 'image/png', data: Buffer.from('x'), uploadedBy: 't' }));

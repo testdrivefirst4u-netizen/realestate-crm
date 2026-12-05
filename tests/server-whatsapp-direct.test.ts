@@ -212,6 +212,20 @@ describe('sending', () => {
   it('fills an approved template', async () => {
     await inCo(() => sendDirect({ phone: CUSTOMER, templateName: 'welcome', params: ['Meera', 'Sunday'] }, ctx));
     expect(lastSent().body.template).toEqual({ name: 'welcome', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'Meera' }, { type: 'text', text: 'Sunday' }] }] });
+    // the chat thread shows what the customer read, not the raw send line
+    expect((await inCo(() => messages(CUSTOMER))).map((m: any) => m.text)).toEqual(['Hello Meera, your visit is on Sunday.']);
+  });
+
+  it("fills yesterday's raw send lines when the thread is read, and leaves what it cannot place", async () => {
+    const at = new Date();
+    await inCo(async () => (await col<any>(CFG.COLL.CHAT_MESSAGES)).insertMany([
+      { _id: 'LG1', eventId: 'LG1', direction: 'Outbound', phone: CUSTOMER, phoneLast10: CUSTOMER.slice(-10), messageType: 'template', text: '[Template: welcome] Meera | Sunday', status: 'sent', timestamp: at, createdAt: at },
+      { _id: 'LG2', eventId: 'LG2', direction: 'Outbound', phone: CUSTOMER, phoneLast10: CUSTOMER.slice(-10), messageType: 'template', text: '[Template: welcome] Meera · Sunday', status: 'sent', timestamp: at, createdAt: at },
+    ] as any));
+    const texts = (await inCo(() => messages(CUSTOMER))).map((m: any) => m.text);
+    expect(texts).toContain('Hello Meera, your visit is on Sunday.'); // the raw positional line, filled from the synced template
+    expect(texts).toContain('[Template: welcome] Meera · Sunday'); // the old fallback line: positions unknowable, left alone
+    expect((await inCo(async () => (await col<any>(CFG.COLL.CHAT_MESSAGES)).findOne({ _id: 'LG1' })))?.text).toBe('Hello Meera, your visit is on Sunday.');
   });
 
   it('names the values of a template that uses names', async () => {

@@ -478,6 +478,12 @@ async function templateBody(name: string): Promise<string> {
   try {
     body = str((await templateDetails()).find((t) => t.name.toLowerCase() === String(name || '').toLowerCase())?.body);
   } catch { /* body not readable */ }
+  if (!body) {
+    // a company on its own Meta number keeps its templates locally, not in Chat360
+    try {
+      body = str((await (await import('./whatsappDirect')).directTemplateInfo(name))?.body);
+    } catch { /* direct not connected */ }
+  }
   templateBodyCache.set(key, { body, at: Date.now() });
   return body;
 }
@@ -519,7 +525,9 @@ async function healLegacyTemplateTexts(rows: any[]): Promise<void> {
     const m = LEGACY_TEMPLATE_TEXT.exec(str(r.text));
     if (!m) continue;
     const params = m[2].split(' | ');
-    if (!params.some((p) => p.includes('='))) continue; // a "v1 · v2" fallback line: positions unknowable, leave it
+    // "name=value | …" lines carry their names; bare values are the raw positional send line (whatsappDirect),
+    // EXCEPT "v1 · v2": that is the filled-text fallback, whose positions are unknowable — leave it
+    if (!params.some((p) => p.includes('=')) && params.some((p) => p.includes(' · '))) continue;
     const data = templateParamData(params);
     let filled = '';
     try {
@@ -528,6 +536,7 @@ async function healLegacyTemplateTexts(rows: any[]): Promise<void> {
       return; // Chat360 unreachable: keep the stored lines, try again on the next open
     }
     if (!filled || filled.startsWith('[Template:')) continue; // body not readable for this template
+    if (/\{\{/.test(filled)) continue; // a named-variable body the positional values can't fill: leave it
     const link = !str(r.mediaUrl) && /^https?:\/\//i.test(str(data.link)) ? str(data.link) : ''; // the header image the customer saw
     r.text = filled;
     if (link) r.mediaUrl = link;
