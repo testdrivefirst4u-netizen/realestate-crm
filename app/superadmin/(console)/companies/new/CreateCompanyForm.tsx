@@ -47,9 +47,22 @@ function applyPlan(f: FormState, plan: Plan | undefined): FormState {
   return { ...f, plan: plan.id, maxUsers: String(plan.maxUsers), features: normaliseFeatures(plan.features) };
 }
 
+/** How this client's WhatsApp is billed — the same modes as WhatsApp credits › Setup, settable at creation time. */
+type WaMode = 'plan' | 'resell' | 'client';
+const WA_PATCH: Record<Exclude<WaMode, 'plan'>, Partial<Features>> = {
+  resell: { whatsappDirect: true, whatsappCredits: true, whatsappPlatformCard: true },
+  client: { whatsappDirect: true, whatsappCredits: false, whatsappPlatformCard: false },
+};
+const WA_HINT: Record<WaMode, string> = {
+  plan: 'Whatever the chosen plan includes — change nothing here.',
+  resell: 'Their number is billed to BroaddCast’s card and credits cap every send. After they connect WhatsApp, attach your card and add credits under WhatsApp credits — they cannot send until both are done.',
+  client: 'They connect their own number and attach their own card on Meta’s billing page. BroaddCast charges nothing per message.',
+};
+
 export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail, adminEmail: string, password?: string) => void }) {
   const plans = useResource(() => call('listPlans', {}), []);
   const [f, setF] = useState<FormState>(EMPTY);
+  const [waMode, setWaMode] = useState<WaMode>('plan');
   const [slugTouched, setSlugTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,6 +75,15 @@ export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail,
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
   const onName = (name: string) => setF((s) => ({ ...s, name, slug: slugTouched ? s.slug : slugify(name) }));
+  const pickWaMode = (m: WaMode) => {
+    setWaMode(m);
+    setF((s) => ({
+      ...s,
+      features: m === 'plan'
+        ? normaliseFeatures(plans.data?.find((p) => p.id === s.plan)?.features || s.features)
+        : { ...s.features, ...WA_PATCH[m] },
+    }));
+  };
 
   const maxUsersNum = Number(f.maxUsers);
   const errs = {
@@ -158,7 +180,10 @@ export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail,
                 <SelectField
                   label="Plan"
                   value={f.plan}
-                  onChange={(e) => setF((s) => applyPlan(s, plans.data?.find((p) => p.id === e.target.value)))}
+                  onChange={(e) => setF((s) => {
+                    const next = applyPlan(s, plans.data?.find((p) => p.id === e.target.value));
+                    return waMode === 'plan' ? next : { ...next, features: { ...next.features, ...WA_PATCH[waMode] } };
+                  })}
                   required
                   error={show('plan')}
                   disabled={!plans.data?.length}
@@ -190,6 +215,21 @@ export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail,
               </SelectField>
             </div>
             <FeatureToggles value={f.features} onChange={(v) => set('features', v)} />
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="WhatsApp billing" description="How this client's WhatsApp is paid for — picking a mode sets the three WhatsApp switches above together." />
+          <div className="space-y-3 p-5">
+            <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#D3E3F0] bg-[#F7FAFD] p-0.5" role="group" aria-label="WhatsApp billing mode">
+              {([['plan', 'Follow the plan'], ['resell', 'Resell — your card + wallet'], ['client', 'Client pays Meta']] as Array<[WaMode, string]>).map(([m, label]) => (
+                <button key={m} type="button" aria-pressed={waMode === m} onClick={() => pickWaMode(m)}
+                  className={cx('rounded-md px-3 py-1.5 text-[13px] font-medium', focusRing, waMode === m ? 'bg-[#0B6BB0] text-white' : 'text-[#4E6779] hover:bg-white')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[12.5px] text-[#5E778C]">{WA_HINT[waMode]}</p>
           </div>
         </Card>
 
