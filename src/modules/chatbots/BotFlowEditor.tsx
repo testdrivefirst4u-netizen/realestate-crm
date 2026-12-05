@@ -8,6 +8,7 @@ import { api, type BotStepView } from '../../core/api';
 import { BOT_CHANNELS, BOT_CHANNEL_LABEL, END_STEP, botProblems, type BotChannel, type BotStep } from '../../core/botEngine';
 import { reportError, toAppError } from '../../core/errors';
 import { Button, ConfirmDialog, Field, InlineNotice, Select, cx, inputCls } from '../../components/ui';
+import { useFeature } from '../../core/tenant';
 import { NODE_W, addStep, arrange, emptyHistory, exitsOf, explicitSteps, mapOrder, record, redo, removalCount, removeStep, setExit, setPosition, undo, unconnectedSteps, withPositions, type Exit, type History, type Pos } from './botTree';
 
 export type BotDraft = { id?: string; name: string; trigger: 'new' | 'keyword' | 'any'; keywords: string; channels: BotChannel[]; steps: BotStepView[]; knowledge: string };
@@ -230,7 +231,13 @@ const Toolbar: React.FC<{ canUndo: boolean; canRedo: boolean; onUndo: () => void
 
 const Editor: React.FC<{ draft: BotDraft; aiAvailable: boolean; onClose: () => void; onSaved: (id: string, problems: string[]) => void }> = ({ draft, aiAvailable, onClose, onSaved }) => {
   const rf = useReactFlow();
-  const [d, setD] = useState<Omit<BotDraft, 'steps'>>(() => ({ id: draft.id, name: draft.name, trigger: draft.trigger, keywords: draft.keywords, channels: draft.channels?.length ? draft.channels : [...BOT_CHANNELS], knowledge: draft.knowledge }));
+  // Instagram / Facebook bots come with the Social inbox add-on — without it, those channels are not offered
+  const socialOn = useFeature('socialInbox');
+  const channelChoices = BOT_CHANNELS.filter((ch) => socialOn || (ch !== 'instagram' && ch !== 'facebook'));
+  const [d, setD] = useState<Omit<BotDraft, 'steps'>>(() => {
+    const kept = (draft.channels?.length ? draft.channels : [...BOT_CHANNELS]).filter((ch) => channelChoices.includes(ch));
+    return { id: draft.id, name: draft.name, trigger: draft.trigger, keywords: draft.keywords, channels: kept.length ? kept : [...channelChoices], knowledge: draft.knowledge };
+  });
   const [flow, setFlow] = useState<{ steps: BotStep[]; history: History }>(() => ({ steps: withPositions(mapOrder(explicitSteps(draft.steps as BotStep[]))), history: emptyHistory }));
   const steps = flow.steps;
   const [selected, setSelected] = useState('');
@@ -437,7 +444,7 @@ const Editor: React.FC<{ draft: BotDraft; aiAvailable: boolean; onClose: () => v
         <div className={cx(current && 'hidden sm:block', 'w-full sm:w-auto')}>
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#5E778C]">Runs on</p>
           <div className="flex flex-wrap gap-1.5">
-            {BOT_CHANNELS.map((ch) => {
+            {channelChoices.map((ch) => {
               const on = d.channels.includes(ch);
               return <button key={ch} type="button" aria-pressed={on} title={`${on ? 'Remove from' : 'Add to'} ${BOT_CHANNEL_LABEL[ch]}`} onClick={() => { const next = on ? d.channels.filter((x) => x !== ch) : [...d.channels, ch]; if (next.length) editHeader({ channels: next }); }} className={cx('rounded-full border px-2.5 py-1 text-xs font-medium', on ? 'border-[#0B6BB0] bg-[#EAF4FB] text-[#0B5E9C]' : 'border-[#D3E3F0] bg-white text-[#7E93A6]')}>{BOT_CHANNEL_LABEL[ch]}</button>;
             })}

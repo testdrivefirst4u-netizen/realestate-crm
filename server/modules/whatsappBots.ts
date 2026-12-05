@@ -33,6 +33,11 @@ export type BotTrigger = 'new' | 'keyword' | 'any';
 export interface BotDoc { _id: string; name: string; status: 'draft' | 'active' | 'paused'; trigger: BotTrigger; keywords: string[]; channels: BotChannel[]; steps: BotStep[]; knowledge: string; tested: boolean; rev: number; createdBy: string; createdAt: Date; updatedAt: Date }
 /** A bot with no channels saved (made before channels existed) runs on all of them. */
 const channelsOf = (b: { channels?: BotChannel[] }): BotChannel[] => (b.channels?.length ? b.channels : [...BOT_CHANNELS]);
+/** The channels this company's plan allows a bot on: Instagram / Facebook only with the Social inbox add-on. */
+const planBotChannels = (): BotChannel[] => {
+  const socialOn = !!currentTenant()?.features?.socialInbox;
+  return BOT_CHANNELS.filter((ch) => socialOn || (ch !== 'instagram' && ch !== 'facebook'));
+};
 interface SessionDoc {
   _id: string; botId: string; botName: string; phone: string; phoneLast10: string; leadId: string; steps: BotStep[]; knowledge: string; state: ChatState;
   status: ChatStatus; endReason: string; visits: number; answers: number; startedAt: Date; lastAt: Date; endedAt?: Date;
@@ -71,9 +76,12 @@ export async function saveBot(d: any, ctx: Ctx): Promise<{ id: string; problems:
   if (trigger === 'keyword' && !keywords.length) throw bad('Add at least one keyword that starts the bot.');
   const knowledge = String(d?.knowledge ?? '').slice(0, KNOWLEDGE_CHARS);
   if (steps.some((s: BotStep) => s.type === 'ai') && !knowledge.trim()) throw bad('An AI answers step needs information to answer from. Write it under "What the AI may use".');
+  // Instagram / Facebook bots are part of the Social inbox add-on: without it, those channels cannot be saved
+  const allowedChannels = planBotChannels();
   const rawChannels: unknown[] = Array.isArray(d?.channels) ? d.channels : [];
-  const picked = rawChannels.filter((c): c is BotChannel => BOT_CHANNELS.includes(c as BotChannel));
-  const channels: BotChannel[] = picked.length ? Array.from(new Set(picked)) : [...BOT_CHANNELS];
+  const named = rawChannels.filter((c): c is BotChannel => BOT_CHANNELS.includes(c as BotChannel));
+  if (named.some((c) => !allowedChannels.includes(c))) throw bad('Instagram and Facebook bots are part of the Social inbox add-on, which is not in your plan. Ask BroaddCast to add it.');
+  const channels: BotChannel[] = named.length ? Array.from(new Set(named)) : [...allowedChannels];
   const fields = { name, trigger, keywords, channels, steps, knowledge, tested: false, updatedAt: new Date() };
   const c = await botsCol();
   const id = str(d?.id);

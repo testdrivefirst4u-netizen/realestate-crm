@@ -66,7 +66,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.reset();
-  await t.company('test', { whatsappDirect: true, whatsappBots: true, aiCopilot: true });
+  await t.company('test', { whatsappDirect: true, whatsappBots: true, aiCopilot: true, socialInbox: true });
   generate.mockReset();
   generate.mockImplementation(async () => 'The clubhouse is open.');
   vi.stubGlobal('fetch', vi.fn(fake));

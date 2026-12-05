@@ -4,6 +4,7 @@ import { Bot, CalendarCheck, CheckCircle2, Clock, Copy, Facebook, Globe, HelpCir
 import { api, type BotOutgoing, type BotSimResult, type BotStepView, type BotView, type BotsOverview, type OfficeHours } from '../../core/api';
 import { BOT_CHANNELS, BOT_CHANNEL_LABEL, type BotChannel } from '../../core/botEngine';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
+import { useFeature } from '../../core/tenant';
 import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
 import { Button, ConfirmDialog, InlineNotice, LoadingState, Modal, Select, cx, inputCls } from '../../components/ui';
@@ -231,6 +232,7 @@ const OfficeHoursModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 export const ChatbotsView: React.FC = () => {
+  const socialOn = useFeature('socialInbox'); // Instagram / Facebook bots are a separately sold add-on
   const [data, setData] = useState<BotsOverview | null>(null);
   const [failed, setFailed] = useState('');
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -307,7 +309,7 @@ export const ChatbotsView: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-[#0B2A44] sm:text-2xl">Create and manage bots</h2>
-          <p className="mt-0.5 text-xs text-[#5E778C]">One bot that answers on WhatsApp, your website, Instagram and Facebook — pick its channels when you build it. It collects details, books visits, and steps aside the moment a person replies.</p>
+          <p className="mt-0.5 text-xs text-[#5E778C]">One bot that answers on WhatsApp{socialOn ? ', your website, Instagram and Facebook' : ' and your website'} — pick its channels when you build it. It collects details, books visits, and steps aside the moment a person replies.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative">

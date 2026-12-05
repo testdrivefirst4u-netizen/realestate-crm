@@ -259,6 +259,17 @@ describe('starting a bot', () => {
   it('an AI step needs something to answer from', async () => {
     await expect(inCo(() => saveBot({ name: 'B', steps: [step('a', 'ai')] }, ctx))).rejects.toThrow(/information to answer from/);
   });
+  it('Instagram / Facebook channels need the Social inbox add-on (sold separately)', async () => {
+    // this test company has socialInbox off
+    await expect(inCo(() => saveBot({ name: 'B', steps: FLOW, channels: ['whatsapp', 'instagram'] }, ctx))).rejects.toThrow(/Social inbox add-on/);
+    // no channels given: the default is only what the plan has — never the social channels
+    const { id } = await inCo(() => saveBot({ name: 'B', steps: FLOW }, ctx));
+    expect((await inCo(() => listBots())).bots.find((b: any) => b.id === id)!.channels).toEqual(['whatsapp', 'website']);
+    // with the add-on on, the same save goes through
+    await t.company('test', { chat360: true, whatsappDirect: true, whatsappBots: true, aiCopilot: true, socialInbox: true });
+    const r = await inCo(() => saveBot({ name: 'B2', steps: FLOW, channels: ['whatsapp', 'instagram'] }, ctx));
+    expect((await inCo(() => listBots())).bots.find((b: any) => b.id === r.id)!.channels).toEqual(['whatsapp', 'instagram']);
+  });
   it('the test chat sends nothing and changes no lead', async () => {
     const { id } = await inCo(() => saveBot({ name: 'B', steps: FLOW }, ctx));
     await finishTest(id);
