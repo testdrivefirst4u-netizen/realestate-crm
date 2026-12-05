@@ -49,9 +49,13 @@ export function CreatedPanel({
           </>
         )}
         {origin && <CopyRow label="CRM sign-in URL" value={signInUrl} />}
-        {company.features?.whatsappPlatformCard && company.features?.whatsappCredits && (
+        {company.features?.whatsappCredits && (
           <p className="rounded-lg border border-[#FEDF89] bg-[#FFFAEB] px-3.5 py-3 text-[13.5px] text-[#93370D]">
-            <b>WhatsApp resell is on.</b> Two steps remain, in order: the client connects their number (WhatsApp Campaigns → Connect), then under <b>WhatsApp credits</b> you attach BroaddCast&rsquo;s card on Meta&rsquo;s page and add their first credits. They cannot send a message until both are done.
+            {company.features?.whatsappPlatformCard ? (
+              <><b>WhatsApp resell is on.</b> Two steps remain, in order: the client connects their number (WhatsApp Campaigns → Connect), then under <b>WhatsApp credits</b> you attach BroaddCast&rsquo;s card on Meta&rsquo;s page and add their first credits. They cannot send a message until both are done.</>
+            ) : (
+              <><b>WhatsApp wallet is on (client&rsquo;s own card).</b> The client connects their number and attaches their own card on Meta&rsquo;s billing page; you add their first credits under <b>WhatsApp credits</b>. Every send needs wallet credits, and usage shows there for both of you.</>
+            )}
           </p>
         )}
       </div>
@@ -59,7 +63,7 @@ export function CreatedPanel({
         <Button variant="secondary" icon={<Plus className="h-4 w-4" aria-hidden />} onClick={onCreateAnother}>
           Create another
         </Button>
-        {company.features?.whatsappPlatformCard && company.features?.whatsappCredits && (
+        {company.features?.whatsappCredits && (
           <LinkButton href="/superadmin/whatsapp-credits" variant="secondary">
             WhatsApp credits
           </LinkButton>

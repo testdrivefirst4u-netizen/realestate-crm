@@ -112,12 +112,22 @@ function PricingCard({ pricing, onSaved }: { pricing: WhatsappPricingView; onSav
 function SetupPanel({ rows, onChanged }: { rows: WhatsappSetupCompany[]; onChanged: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState('');
-  const mode = (s: WhatsappSetupCompany) => (s.platformCard && s.creditsOn ? 'resell' : !s.platformCard && !s.creditsOn ? 'client' : 'mixed');
-  const setMode = async (s: WhatsappSetupCompany, m: 'resell' | 'client') => {
+  // resell: BroaddCast's card + wallet · owncard: the client's own card at Meta, but the wallet still caps and
+  // meters every send · client: their card, no metering. platformCard without credits would spend uncapped on
+  // BroaddCast's card — that stays "mixed" and sends are blocked until a mode is picked.
+  const mode = (s: WhatsappSetupCompany) => (s.platformCard && s.creditsOn ? 'resell' : !s.platformCard && s.creditsOn ? 'owncard' : !s.platformCard && !s.creditsOn ? 'client' : 'mixed');
+  const PATCH = {
+    resell: { whatsappCredits: true, whatsappPlatformCard: true },
+    owncard: { whatsappCredits: true, whatsappPlatformCard: false },
+    client: { whatsappCredits: false, whatsappPlatformCard: false },
+  } as const;
+  const setMode = async (s: WhatsappSetupCompany, m: keyof typeof PATCH) => {
     setBusy(s.companyId);
     try {
-      await call('updateCompany', { id: s.companyId, patch: { features: m === 'resell' ? { whatsappCredits: true, whatsappPlatformCard: true } : { whatsappCredits: false, whatsappPlatformCard: false } } });
-      toast(m === 'resell' ? `${s.name} is on resell: it can only send with wallet credits. Attach your card on Meta's page and add their first credits.` : `${s.name} now pays Meta directly from the card on its own WhatsApp account.`, 'success');
+      await call('updateCompany', { id: s.companyId, patch: { features: PATCH[m] } });
+      toast(m === 'resell' ? `${s.name} is on resell: it can only send with wallet credits. Attach your card on Meta's page and add their first credits.`
+        : m === 'owncard' ? `${s.name} pays Meta from its own card, but every send still needs wallet credits — usage shows under WhatsApp Credits.`
+        : `${s.name} now pays Meta directly from the card on its own WhatsApp account.`, 'success');
       onChanged();
     } catch (e) {
       toast(errorMessage(e), 'error');
@@ -139,6 +149,7 @@ function SetupPanel({ rows, onChanged }: { rows: WhatsappSetupCompany[]; onChang
               <td className={td}>
                 <span className="flex flex-wrap items-center gap-1.5">
                   <button type="button" disabled={busy === s.companyId} className={seg(mode(s) === 'resell')} onClick={() => void setMode(s, 'resell')}>Resell — your card + wallet</button>
+                  <button type="button" disabled={busy === s.companyId} className={seg(mode(s) === 'owncard')} onClick={() => void setMode(s, 'owncard')}>Own card + wallet</button>
                   <button type="button" disabled={busy === s.companyId} className={seg(mode(s) === 'client')} onClick={() => void setMode(s, 'client')}>Client pays Meta</button>
                 </span>
                 {mode(s) === 'mixed' && <span className="mt-1 block text-[12px] text-[#93370D]">Mixed switches — pick a mode to make it consistent.</span>}
@@ -160,7 +171,7 @@ function SetupPanel({ rows, onChanged }: { rows: WhatsappSetupCompany[]; onChang
           ))}
         </tbody>
       </Table>
-      <p className="px-5 pb-4 pt-2 text-[12px] text-[#5E778C]">Onboarding a resell client: set <b>Resell</b> here (even before they connect) → they connect WhatsApp in their CRM → open <b>Attach your card</b> and add BroaddCast's card on Meta's page (Meta has no API for this step) → <b>Add credits</b> below once they pay you. They cannot send a single message until the credits exist.</p>
+      <p className="px-5 pb-4 pt-2 text-[12px] text-[#5E778C]">Onboarding a resell client: set <b>Resell</b> here (even before they connect) → they connect WhatsApp in their CRM → open <b>Attach your card</b> and add BroaddCast's card on Meta's page (Meta has no API for this step) → <b>Add credits</b> below once they pay you. They cannot send a single message until the credits exist. <b>Own card + wallet</b> is the same wallet discipline on the client's own Meta card: they attach their card themselves, you still sell credits here, and every send is held, charged on delivery and visible under WhatsApp Credits.</p>
     </Card>
   );
 }

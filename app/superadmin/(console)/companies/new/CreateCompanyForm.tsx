@@ -48,15 +48,17 @@ function applyPlan(f: FormState, plan: Plan | undefined): FormState {
 }
 
 /** How this client's WhatsApp is billed — the same modes as WhatsApp credits › Setup, settable at creation time. */
-type WaMode = 'plan' | 'resell' | 'client';
+type WaMode = 'plan' | 'resell' | 'owncard' | 'client';
 const WA_PATCH: Record<Exclude<WaMode, 'plan'>, Partial<Features>> = {
   resell: { whatsappDirect: true, whatsappCredits: true, whatsappPlatformCard: true },
+  owncard: { whatsappDirect: true, whatsappCredits: true, whatsappPlatformCard: false },
   client: { whatsappDirect: true, whatsappCredits: false, whatsappPlatformCard: false },
 };
 const WA_HINT: Record<WaMode, string> = {
   plan: 'Whatever the chosen plan includes — change nothing here.',
   resell: 'Their number is billed to BroaddCast’s card and credits cap every send. After they connect WhatsApp, attach your card and add credits under WhatsApp credits — they cannot send until both are done.',
-  client: 'They connect their own number and attach their own card on Meta’s billing page. BroaddCast charges nothing per message.',
+  owncard: 'They attach their own card on Meta’s billing page, but every send still needs wallet credits you sell them — usage shows under WhatsApp Credits for both of you.',
+  client: 'They connect their own number and attach their own card on Meta’s billing page. BroaddCast charges nothing per message and usage is not metered.',
 };
 
 export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail, adminEmail: string, password?: string) => void }) {
@@ -222,7 +224,7 @@ export function CreateCompanyForm({ onCreated }: { onCreated: (c: CompanyDetail,
           <CardHeader title="WhatsApp billing" description="How this client's WhatsApp is paid for — picking a mode sets the three WhatsApp switches above together." />
           <div className="space-y-3 p-5">
             <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#D3E3F0] bg-[#F7FAFD] p-0.5" role="group" aria-label="WhatsApp billing mode">
-              {([['plan', 'Follow the plan'], ['resell', 'Resell — your card + wallet'], ['client', 'Client pays Meta']] as Array<[WaMode, string]>).map(([m, label]) => (
+              {([['plan', 'Follow the plan'], ['resell', 'Resell — your card + wallet'], ['owncard', 'Own card + wallet'], ['client', 'Client pays Meta']] as Array<[WaMode, string]>).map(([m, label]) => (
                 <button key={m} type="button" aria-pressed={waMode === m} onClick={() => pickWaMode(m)}
                   className={cx('rounded-md px-3 py-1.5 text-[13px] font-medium', focusRing, waMode === m ? 'bg-[#0B6BB0] text-white' : 'text-[#4E6779] hover:bg-white')}>
                   {label}
