@@ -5,6 +5,7 @@ import { api, type BotOutgoing, type BotSimResult, type BotStepView, type BotVie
 import { BOT_CHANNELS, BOT_CHANNEL_LABEL, type BotChannel } from '../../core/botEngine';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
 import { useFeature } from '../../core/tenant';
+import { InstallWidgetModal } from './InstallWidgetModal';
 import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
 import { Button, ConfirmDialog, InlineNotice, LoadingState, Modal, Select, cx, inputCls } from '../../components/ui';
@@ -246,6 +247,7 @@ export const ChatbotsView: React.FC = () => {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [officeHoursOpen, setOfficeHoursOpen] = useState(false);
+  const [install, setInstall] = useState<false | 'manual' | 'live'>(false);
   const copyId = (id: string) => { navigator.clipboard?.writeText(id).then(() => toast('Copied', 'Bot ID copied', 'success')).catch(() => undefined); };
   const doImport = () => {
     try {
@@ -270,6 +272,8 @@ export const ChatbotsView: React.FC = () => {
       await api.bots.setStatus(b.id, next);
       toast(next === 'active' ? 'Bot started' : 'Bot paused', b.name, 'success');
       await load();
+      // the website bot just went live: hand over the one-line script to paste into the site
+      if (next === 'active' && b.channels.includes('website')) setInstall('live');
     } catch (e) {
       toast('Not changed', errText('bots.status', e), 'alert');
     } finally {
@@ -318,6 +322,7 @@ export const ChatbotsView: React.FC = () => {
           </label>
           <Select value={filter} onChange={(e) => { setFilter(e.target.value as typeof filter); setPage(0); }} aria-label="Filter by status" className="w-[120px]"
             options={[{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
+          <Button variant="secondary" icon={<Globe size={14} />} onClick={() => setInstall('manual')}>Install widget</Button>
           <Button variant="secondary" icon={<Clock size={14} />} onClick={() => setOfficeHoursOpen(true)}>Office hours</Button>
           <Button variant="secondary" icon={<Upload size={14} />} onClick={() => setJson({ mode: 'import', text: '' })}>Import JSON</Button>
           <Button variant="primary" icon={<Plus size={14} />} onClick={() => setChoosing(true)}>New bot</Button>
@@ -438,6 +443,7 @@ export const ChatbotsView: React.FC = () => {
       </Modal>
       <ConfirmDialog open={!!removing} danger title="Delete this chatbot?" message={`“${removing?.name}” will be deleted. Chats it already had stay in WhatsApp.`} confirmLabel="Delete" loading={busy === 'remove'} onConfirm={() => void remove()} onCancel={() => setRemoving(null)} />
       {officeHoursOpen && <OfficeHoursModal onClose={() => setOfficeHoursOpen(false)} />}
+      <InstallWidgetModal open={!!install} onClose={() => setInstall(false)} subtitle={install === 'live' ? 'Your Website bot is live — paste this one line into your website and the chat bubble appears.' : undefined} />
     </div>
   );
 };
