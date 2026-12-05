@@ -7,7 +7,7 @@ import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
 import type { ClientSegment, Lead } from '../../types/crm';
 import { Badge, Button, ConfirmDialog, EmptyState, InlineNotice, LoadingState, Modal, cx, inputCls } from '../../components/ui';
-import { STATUS as TEMPLATE_STATUS, TemplateModal } from '../settings/WhatsappDirectSection';
+import { STATUS as TEMPLATE_STATUS, TemplateModal, WhatsappDirectSection } from '../settings/WhatsappDirectSection';
 import { CampaignWizard } from './CampaignWizard';
 import { TemplatePreview } from './TemplatePreview';
 
@@ -60,7 +60,7 @@ const Report: React.FC<{ c: WaCampaignView; creditsOn: boolean; onClose: () => v
   );
 };
 
-export const CampaignsView: React.FC<{ leads: Lead[]; segments: ClientSegment[]; stages: string[]; sources: string[]; rms: string[] }> = ({ leads, segments, stages, sources, rms }) => {
+export const CampaignsView: React.FC<{ leads: Lead[]; segments: ClientSegment[]; stages: string[]; sources: string[]; rms: string[]; canConnect?: boolean }> = ({ leads, segments, stages, sources, rms, canConnect }) => {
   const [data, setData] = useState<WaCampaignsOverview | null>(null);
   const [templates, setTemplates] = useState<WaDirectTemplate[]>([]);
   const [failed, setFailed] = useState('');
@@ -90,6 +90,13 @@ export const CampaignsView: React.FC<{ leads: Lead[]; segments: ClientSegment[];
     }
   }, []);
   useEffect(() => void load(), [load]);
+  // not connected yet: watch for the connection made in the box below, so the screen unlocks by itself
+  const disconnected = !!data && !data.connected;
+  useEffect(() => {
+    if (!disconnected) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 12000);
+    return () => clearInterval(t);
+  }, [disconnected, load]);
   const running = !!data?.campaigns.some((c) => c.status === 'running');
   // while one is sending, this screen also pushes it along, and shows the numbers moving
   useEffect(() => {
@@ -146,7 +153,12 @@ export const CampaignsView: React.FC<{ leads: Lead[]; segments: ClientSegment[];
         </div>
         <Button variant="primary" icon={<Plus size={14} />} disabled={!data.connected} onClick={() => setMaking({})}>Create campaign</Button>
       </div>
-      {!data.connected && <InlineNotice tone="warning">Connect a WhatsApp number in Settings › WhatsApp direct to create a campaign.</InlineNotice>}
+      {!data.connected && (canConnect
+        ? <>
+            <InlineNotice tone="info">WhatsApp is not connected yet — do it right here. The moment a number connects, campaigns unlock on their own.</InlineNotice>
+            <WhatsappDirectSection />
+          </>
+        : <InlineNotice tone="warning">WhatsApp is not connected yet. Ask an Admin to open this screen — the connect box appears right here for them.</InlineNotice>)}
 
       <div role="tablist" aria-label="View" className="flex gap-1.5">
         {([['campaigns', 'Campaigns'], ['templates', 'Templates']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cx('rounded-full px-4 py-1.5 text-[13px] font-semibold', tab === id ? 'bg-[#0B6BB0] text-white' : 'bg-white text-[#3E5A70] border border-[#D3E3F0] hover:bg-[#F2F7FB]')}>{label}</button>)}
