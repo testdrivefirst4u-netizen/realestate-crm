@@ -1,6 +1,7 @@
 /** Settings › WhatsApp direct (plan feature whatsappDirect; server: modules/whatsappDirect.ts): connect a number through Meta, and its templates. */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw, Smartphone, Trash2, Zap } from 'lucide-react';
+import { Check, ChevronRight, Info, PenLine, Plus, RefreshCw, Smartphone, Trash2, Webhook, Zap } from 'lucide-react';
+import { WhatsAppIcon } from '../../components/WhatsAppIcon';
 import { api, type WaDirectTemplate, type WaDirectView, type WaSignupConfig } from '../../core/api';
 import { formatRelative } from '../../core/dates';
 import { reportError, toAppError } from '../../core/errors';
@@ -99,31 +100,64 @@ const SignupChoice: React.FC<{ signup: WaSignupConfig; onDone: () => void }> = (
       onDone();
     }).catch((e) => setProblem(errText('whatsappDirect.signup', e))).finally(() => setBusy(''));
   };
-  const box = 'flex flex-col rounded-xl border border-[#D3E3F0] bg-white p-4';
+  const pro = (text: React.ReactNode) => (
+    <li className="flex items-start gap-1.5 text-[12px] text-[#2B4A63]"><Check size={14} className="mt-0.5 flex-none text-[#1E9E5A]" aria-hidden="true" />{text}</li>
+  );
+  const con = (text: React.ReactNode) => (
+    <li className="flex items-start gap-1.5 text-[11.5px] text-[#7E93A6]"><span className="mt-[5px] h-1.5 w-1.5 flex-none rounded-full bg-[#E8B931]" aria-hidden="true" />{text}</li>
+  );
+  const cta = (label: string, loading: boolean, solid: boolean) => (
+    <span className={cx('mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition group-hover:translate-y-[-1px]',
+      solid ? 'bg-[#0B2A44] text-white shadow-[0_8px_20px_rgba(11,42,68,.3)]' : 'border-2 border-[#0B6BB0] text-[#0B6BB0]')}>
+      {loading ? <RefreshCw size={15} className="animate-spin" aria-hidden="true" /> : <WhatsAppIcon size={15} aria-hidden="true" />}{label}
+    </span>
+  );
   return (
     <div className="space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
-        <div className={box}>
-          <p className="flex items-center gap-2 text-sm font-bold text-[#0B2A44]"><Smartphone size={16} className="text-[#0B6BB0]" aria-hidden="true" />Keep using the WhatsApp Business app</p>
-          <p className="mt-1 text-xs text-[#3E5A70]">The number stays on the phone and also works in the CRM. Chats stay in step both ways, and up to 6 months of old chats can come in.</p>
-          <ul className="mt-2 flex-1 list-disc space-y-0.5 pl-4 text-[11.5px] text-[#5E778C]">
-            <li>WhatsApp on Windows stops working on this number</li>
-            <li>Broadcast lists become read-only</li>
-            <li>Open the app on the phone at least every 2 weeks, or it disconnects</li>
-            <li>Quick replies and labels stay on the phone</li>
+        <button type="button" disabled={!sdkReady || !!busy} onClick={() => connect(true)} aria-label="Connect the number from my WhatsApp Business app"
+          className="group relative flex flex-col rounded-2xl border-2 border-[#D3E3F0] bg-white p-5 text-left transition hover:border-[#0B6BB0] hover:shadow-[0_16px_38px_rgba(11,42,68,.14)] disabled:cursor-not-allowed disabled:opacity-60">
+          <span className="absolute right-4 top-4 rounded-full bg-[#E7F6EE] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#067647]">Most used</span>
+          <span className="flex items-center gap-3">
+            <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-[#0B2A44] text-white"><Smartphone size={20} aria-hidden="true" /></span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-bold leading-tight text-[#0B2A44]">Keep the WhatsApp Business app</span>
+              <span className="block text-xs text-[#5E778C]">Phone and CRM together, chats in step both ways</span>
+            </span>
+          </span>
+          <ul className="mt-3 space-y-1">
+            {pro('Customers notice nothing — same number, same app')}
+            {pro('Up to 6 months of old chats come into the CRM')}
           </ul>
-          <Button variant="primary" className="mt-3" disabled={!sdkReady || !!busy} loading={busy === 'app'} onClick={() => connect(true)}>Connect my Business app number</Button>
-        </div>
-        <div className={box}>
-          <p className="flex items-center gap-2 text-sm font-bold text-[#0B2A44]"><Zap size={16} className="text-[#0B6BB0]" aria-hidden="true" />Use a new number, CRM only</p>
-          <p className="mt-1 text-xs text-[#3E5A70]">For a number not on WhatsApp yet, or one you can clear from WhatsApp first. Your team uses it only in the CRM, with no phone to keep open.</p>
-          <ul className="mt-2 flex-1 list-disc space-y-0.5 pl-4 text-[11.5px] text-[#5E778C]">
-            <li>No old chats to bring in</li>
-            <li>The number cannot also be used in the WhatsApp app</li>
+          <ul className="mt-2 flex-1 space-y-0.5">
+            {con('WhatsApp on Windows stops · broadcast lists go read-only')}
+            {con('Open the app on the phone every 2 weeks, or it disconnects')}
+            {con('Quick replies and labels stay on the phone')}
           </ul>
-          <Button variant="secondary" className="mt-3" disabled={!sdkReady || !!busy} loading={busy === 'new'} onClick={() => connect(false)}>Connect a new number</Button>
-        </div>
+          {cta('Connect my Business app number', busy === 'app', true)}
+        </button>
+
+        <button type="button" disabled={!sdkReady || !!busy} onClick={() => connect(false)} aria-label="Connect a new, CRM-only number"
+          className="group relative flex flex-col rounded-2xl border-2 border-[#D3E3F0] bg-white p-5 text-left transition hover:border-[#1E9E5A] hover:shadow-[0_16px_38px_rgba(11,42,68,.14)] disabled:cursor-not-allowed disabled:opacity-60">
+          <span className="flex items-center gap-3">
+            <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-[#1E9E5A] text-white"><Zap size={20} aria-hidden="true" /></span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-bold leading-tight text-[#0B2A44]">A fresh number, CRM only</span>
+              <span className="block text-xs text-[#5E778C]">Not on WhatsApp yet, or cleared from it first</span>
+            </span>
+          </span>
+          <ul className="mt-3 space-y-1">
+            {pro('Clean start — nothing to migrate, nothing breaks')}
+            {pro('No phone to keep open, charged or nearby')}
+          </ul>
+          <ul className="mt-2 flex-1 space-y-0.5">
+            {con('Cannot also be used in the WhatsApp app')}
+            {con('No old chats to bring in')}
+          </ul>
+          {cta('Connect a new number', busy === 'new', false)}
+        </button>
       </div>
+      {!sdkReady && !problem && <p className="text-[11px] text-[#8AA0B2]">Loading Meta’s secure sign-in…</p>}
       <InlineNotice tone="warning">Do not use a number that is on Chat360 or another provider. It would have to be released there first.</InlineNotice>
       {problem && <InlineNotice tone="warning">{problem}</InlineNotice>}
     </div>
@@ -229,11 +263,16 @@ export const WhatsappDirectSection: React.FC = () => {
   if (!data) return failed ? <InlineNotice tone="warning">{failed}</InlineNotice> : <LoadingState label="Loading WhatsApp…" />;
 
   const webhook = (
-    <details className="rounded-lg border border-[#D3E3F0] bg-[#F7FBFE] p-3 text-xs text-[#3E5A70]">
-      <summary className="cursor-pointer font-semibold text-[#0B2A44]">Set up incoming messages in the Meta app</summary>
-      <ol className="mt-2 list-decimal space-y-1 pl-4">
+    <details className="group rounded-xl border border-[#E3EDF5] bg-white text-xs text-[#3E5A70]">
+      <summary className="flex cursor-pointer items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] font-semibold text-[#0B2A44] hover:bg-[#F7FAFC] [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={15} className="flex-none text-[#8AA0B2] transition-transform group-open:rotate-90" aria-hidden="true" />
+        <Webhook size={15} className="flex-none text-[#0B6BB0]" aria-hidden="true" />
+        Set up incoming messages in the Meta app
+        <span className="ml-auto hidden text-[11px] font-normal text-[#8AA0B2] sm:block">platform setup, usually already done</span>
+      </summary>
+      <ol className="list-decimal space-y-1 border-t border-[#EEF3F7] px-4 py-3 pl-8">
         <li>Open the Meta app, then WhatsApp › Configuration.</li>
-        <li>Callback URL: <code className="break-all rounded bg-white px-1">{data.webhookUrl || 'Your CRM address + /api/webhooks/meta'}</code>. Verify token: the same one as your Meta Leads webhook.</li>
+        <li>Callback URL: <code className="break-all rounded bg-[#F7FAFC] px-1">{data.webhookUrl || 'Your CRM address + /api/webhooks/meta'}</code>. Verify token: the same one as your Meta Leads webhook.</li>
         <li>Under Webhook fields, subscribe to <b>messages</b>, <b>message_template_status_update</b>, <b>account_update</b>, <b>history</b>, <b>smb_app_state_sync</b>, <b>smb_message_echoes</b> and <b>phone_number_name_update</b>.</li>
       </ol>
     </details>
@@ -241,13 +280,33 @@ export const WhatsappDirectSection: React.FC = () => {
 
   if (!data.connected) {
     return (
-      <Card title="Connect WhatsApp" subtitle="Send and receive WhatsApp in the CRM through Meta, instead of Chat360. Until a number is connected here, nothing changes.">
-        <div className="space-y-3">
+      <Card
+        title={<span className="inline-flex items-center gap-2.5"><span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-[#1E9E5A] text-white"><WhatsAppIcon size={18} aria-hidden="true" /></span>Connect WhatsApp</span>}
+        subtitle="Your number, straight through Meta — official, in about two minutes. Until a number is connected here, nothing changes.">
+        <div className="space-y-4">
+          <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-2" aria-label="The three steps">
+            {['Pick a path below', 'Log in with Facebook', 'Choose the number — done'].map((s, i) => (
+              <React.Fragment key={s}>
+                {i > 0 && <ChevronRight size={14} className="flex-none text-[#B6C6D4]" aria-hidden="true" />}
+                <li className="flex items-center gap-2 rounded-full border border-[#E3EDF5] bg-[#F7FAFC] px-3 py-1.5 text-[11.5px] font-semibold text-[#3E5A70]">
+                  <span className="grid h-5 w-5 flex-none place-items-center rounded-full bg-[#0B6BB0] text-[10px] font-extrabold text-white">{i + 1}</span>{s}
+                </li>
+              </React.Fragment>
+            ))}
+          </ol>
           {data.signup.ready ? (
             <>
               <SignupChoice signup={data.signup} onDone={() => void load()} />
-              {data.signup.solutionId ? null : <p className="text-[11px] text-[#5E778C]">Meta will ask this company to add its own payment method, because no billing partner is set up yet.</p>}
-              <details className="rounded-lg border border-[#D3E3F0] p-3"><summary className="cursor-pointer text-xs font-semibold text-[#0B2A44]">Enter the details by hand instead</summary><div className="mt-3"><ConnectForm onDone={() => void load()} /></div></details>
+              {data.signup.solutionId ? null : <p className="flex items-center gap-1.5 text-[11px] text-[#5E778C]"><Info size={13} className="flex-none" aria-hidden="true" />Meta will ask this company to add its own payment method, because no billing partner is set up yet.</p>}
+              <details className="group rounded-xl border border-[#E3EDF5] bg-white">
+                <summary className="flex cursor-pointer items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] font-semibold text-[#0B2A44] hover:bg-[#F7FAFC] [&::-webkit-details-marker]:hidden">
+                  <ChevronRight size={15} className="flex-none text-[#8AA0B2] transition-transform group-open:rotate-90" aria-hidden="true" />
+                  <PenLine size={15} className="flex-none text-[#0B6BB0]" aria-hidden="true" />
+                  Enter the details by hand instead
+                  <span className="ml-auto hidden text-[11px] font-normal text-[#8AA0B2] sm:block">for a token from Meta</span>
+                </summary>
+                <div className="border-t border-[#EEF3F7] p-4"><ConnectForm onDone={() => void load()} /></div>
+              </details>
             </>
           ) : (
             <>
