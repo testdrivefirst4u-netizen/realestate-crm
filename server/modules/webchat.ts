@@ -16,7 +16,7 @@ import { addEvent, logError } from '../core/events';
 import { publishRealtime } from '../core/realtime';
 import { currentTenant, tenantKey } from '../core/tenant';
 import { randomToken, safeJsonParse, shortId, str, truncate } from '../core/utils';
-import { settingsAll, settingSet } from '../core/settings';
+import { appUrl, settingsAll, settingSet } from '../core/settings';
 import { activeBotFilter, assignAvailableAgent, availableAgents, botContext, bumpDailyCount, mergeKnowledge, myChatAvailability, setChatAvailability, upsertBotLead } from './botRuntime';
 import { replyToChat, startChat, type BotStep, type ChatState, type ChatStatus, type Effect, type Outgoing, type StepResult } from './whatsappBotEngine';
 
@@ -280,8 +280,18 @@ export async function botChatsList(d: { limit?: number } = {}): Promise<BotChatR
 }
 
 /** What the CRM needs to show the website-widget install snippet: the app's public URL and this company's slug. */
-export function webchatEmbed(): { base: string; slug: string } {
-  const base = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+export async function webchatEmbed(): Promise<{ base: string; slug: string }> {
+  let base = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (!base) {
+    // no APP_URL set: the address the CRM is being opened on is the address the widget lives on
+    try {
+      const { headers } = await import('next/headers');
+      const h = await headers();
+      const host = h.get('x-forwarded-host') || h.get('host') || '';
+      if (host) base = `${h.get('x-forwarded-proto') || (/^(localhost|127\.)/.test(host) ? 'http' : 'https')}://${host}`;
+    } catch { /* outside a request (tests): fall through */ }
+  }
+  if (!base) base = appUrl();
   return { base, slug: str(currentTenant()?.slug) };
 }
 
