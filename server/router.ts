@@ -178,7 +178,8 @@ export interface RouteResult {
 /** Actions that belong to a plan feature (any of the listed); a company without it gets FORBIDDEN. */
 const FEATURE_OF: Array<[RegExp, keyof TenantFeatures | Array<keyof TenantFeatures>, string]> = [
   [/^ai[A-Z]/, 'aiCopilot', 'AI features'],
-  [/^chat360/, 'chat360', 'WhatsApp (Chat360)'],
+  // the chat360* actions serve both WhatsApp setups: Chat360 and a company's own number (WhatsApp direct)
+  [/^chat360/, ['chat360', 'whatsappDirect'], 'WhatsApp features'],
   [/^waDirect/, 'whatsappDirect', 'WhatsApp direct'],
   [/^waCredits/, 'whatsappCredits', 'WhatsApp credits'],
   [/^waBot/, 'whatsappBots', 'WhatsApp chatbots'],

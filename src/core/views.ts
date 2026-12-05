@@ -57,7 +57,7 @@ export function viewAllowed(view: ViewId, settings: SettingsLike, can: (p: Permi
   const on = (name: FeatureName) => hasFeature(settings, name);
   if (!can(`view.${view}`)) return false; // hidden from this role (Settings › Roles & access)
   switch (view) {
-    case 'chat360': return on('chat360') && can('chat.view');
+    case 'chat360': return (on('chat360') || on('whatsappDirect')) && can('chat.view');
     case 'calls': return on('calls') && can('calls.view');
     case 'inventory': return on('inventory') && can('inventory.view');
     case 'segments': return on('segments');
