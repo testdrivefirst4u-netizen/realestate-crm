@@ -467,6 +467,47 @@ export async function templateVariables(name: string): Promise<string[]> {
   return vars;
 }
 
+const templateBodyCache = new Map<string, { body: string; at: number }>();
+
+/** The template's body text from the dashboard list, cached 10 minutes ('' when unknown). */
+async function templateBody(name: string): Promise<string> {
+  const key = tenantKey('tplbody:' + String(name || '').toLowerCase());
+  const hit = templateBodyCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.body;
+  let body = '';
+  try {
+    body = str((await templateDetails()).find((t) => t.name.toLowerCase() === String(name || '').toLowerCase())?.body);
+  } catch { /* body not readable */ }
+  templateBodyCache.set(key, { body, at: Date.now() });
+  return body;
+}
+
+/**
+ * What the customer actually sees — for the CRM's chat thread: the template's body with the values filled in,
+ * instead of the raw "[Template: x] key=value | …" send line. Falls back to the plain values when the body is
+ * not readable.
+ */
+export async function templateMessageText(name: string, data: Record<string, string>, rawParams: string[] = []): Promise<string> {
+  // the values in the order they were given (JS hoists numeric keys in `data`, so the object's order can lie)
+  const ordered = rawParams
+    .map((p) => { const m = /^\s*(<?[A-Za-z_][A-Za-z0-9_ ]{0,78}>?)=(.*)$/s.exec(p); return m ? ([m[1].trim(), m[2].trim()] as const) : (['', p] as const); })
+    .filter(([k]) => k.toLowerCase() !== 'link')
+    .map(([, v]) => v);
+  if (!ordered.length && !Object.keys(data).some((k) => k.toLowerCase() !== 'link')) return `[Template: ${name}]`; // nothing to fill: no lookup
+  const body = await templateBody(name);
+  if (body) {
+    const filled = body.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (all, raw) => {
+      const k = String(raw).trim();
+      const named = data[k] ?? data[`<${k}>`];
+      if (named !== undefined) return named;
+      if (/^\d+$/.test(k)) return data[k] ?? ordered[Number(k) - 1] ?? all; // numbered slots take the values in order
+      return all;
+    });
+    return truncate(filled, 1500);
+  }
+  return `[Template: ${name}]${ordered.length ? ' ' + ordered.join(' · ') : ''}`;
+}
+
 /**
  * Chat360's task API fills NAMED variables; a numbered key it does not know is ignored and the template's sample
  * text goes out instead ("Dear <Customer Name>" to a real lead). So plain positional values are mapped onto the
@@ -1558,10 +1599,11 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
   //  - typed text (a "session message", only inside WhatsApp's 24-hour window after the customer's last
   //    message) → /api/whatsapp/whatsapp-session-messages with a login access token.
   const url = joinUrl(cfg.baseUrl, isTemplate ? cfg.templatePath : cfg.sendPath);
+  const paramData = isTemplate ? await withTemplateVarNames(templateName, templateParamData(params)) : {};
   const body = isTemplate
     ? {
         task_name: 'whatsapp_push_notification', extra: '',
-        task_body: [{ client_number: cfg.businessNumber, receiver_number: phone, template_data: { template_id: await templateIdFor(cfg, templateName), param_data: await withTemplateVarNames(templateName, templateParamData(params)), button_param_data: {} } }],
+        task_body: [{ client_number: cfg.businessNumber, receiver_number: phone, template_data: { template_id: await templateIdFor(cfg, templateName), param_data: paramData, button_param_data: {} } }],
       }
     : file
       ? { api_key: cfg.apiKey, from: cfg.businessNumber, recipient_type: 'individual', to: phone, type: fileKind, [fileKind]: { link: publicMediaUrl!(fileId), ...(text ? { caption: text } : {}), ...(fileKind === 'document' ? { filename: file.name } : {}) } }
@@ -1612,7 +1654,7 @@ export async function send(d: any, ctx: Ctx): Promise<{ message: any }> {
   })();
   const providerId = truncate(str(parsed.message_id || parsed.m_id || parsed.messages?.[0]?.id || parsed.id || (parsed.data && (parsed.data.message_id || parsed.data.id)) || '') || taskMsgId, 200);
   const lead = d.leadId ? await getLead(String(d.leadId)) : await findLeadByPhone(phone);
-  const msgText = isTemplate ? `[Template: ${templateName}] ${params.join(' | ')}` : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
+  const msgText = isTemplate ? await templateMessageText(templateName, paramData, params) : file ? [fileKind === 'document' ? `📄 ${file.name}` : '', text].filter(Boolean).join('\n') : text;
   let msg = await record({
     id: providerId || undefined, eventId: providerId, dedupeKey: providerId || undefined, direction: 'Outbound', phone,
     contactName: lead ? lead[L.NAME] || '' : truncate(String(d.contactName || ''), 120), leadId: lead ? lead[L.ID] || '' : '',
