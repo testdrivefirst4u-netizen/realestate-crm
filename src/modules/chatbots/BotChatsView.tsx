@@ -8,6 +8,7 @@ import { reportError, toAppError } from '../../core/errors';
 import { toast } from '../../core/notifications';
 import { Badge, Button, EmptyState, InlineNotice, LoadingState, Modal, cx, inputCls } from '../../components/ui';
 import { WhatsAppIcon } from '../../components/WhatsAppIcon';
+import { useFeature } from '../../core/tenant';
 
 type Channel = 'website' | 'instagram' | 'facebook' | 'whatsapp';
 const CHANNEL: Record<Channel, { label: string; icon: React.ElementType; tint: string }> = {
@@ -194,6 +195,15 @@ const RAIL: Array<{ key: string; label: string; icon: React.ElementType; tint?: 
 ];
 
 export const BotChatsView: React.FC = () => {
+  // only the channels this company's plan actually has — a WhatsApp-only client sees a WhatsApp-only inbox
+  const waOn = useFeature('chat360') || useFeature('whatsappDirect');
+  const webOn = useFeature('whatsappBots');
+  const socialOn = useFeature('socialInbox');
+  const rail = RAIL.filter((r) => (r.key === 'whatsapp' ? waOn : r.key === 'website' ? webOn : r.key === 'instagram' || r.key === 'facebook' ? socialOn : true));
+  const channelNames = [webOn && 'your website', socialOn && 'Instagram', socialOn && 'Facebook', waOn && 'WhatsApp'].filter(Boolean) as string[];
+  const fromLine = channelNames.length
+    ? `Chats from ${channelNames.length > 1 ? channelNames.slice(0, -1).join(', ') + ' and ' : ''}${channelNames[channelNames.length - 1]} appear here.`
+    : 'Chats appear here.';
   const [convs, setConvs] = useState<Conv[] | null>(null);
   const [err, setErr] = useState('');
   const [sel, setSel] = useState('');
@@ -205,7 +215,7 @@ export const BotChatsView: React.FC = () => {
 
   const load = async () => {
     try {
-      const [bots, contacts] = await Promise.all([api.botChats.list(), api.chat360.contacts().catch(() => [] as Chat360Contact[])]);
+      const [bots, contacts] = await Promise.all([api.botChats.list(), waOn ? api.chat360.contacts().catch(() => [] as Chat360Contact[]) : Promise.resolve([] as Chat360Contact[])]);
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const wa: Conv[] = contacts
         .filter((c) => c.lastMessageAt && new Date(c.lastMessageAt) >= today)
@@ -222,7 +232,7 @@ export const BotChatsView: React.FC = () => {
   useEffect(() => onLive(() => void listLoadRef.current()), []);
   const toggleAvail = async () => { if (!pres || presBusy) return; setPresBusy(true); try { await api.botChats.setPresence(!pres.available); setPres(await api.botChats.presence()); } catch (e) { toast('Not changed', errText('presence', e), 'alert'); } finally { setPresBusy(false); } };
 
-  const railItem = RAIL.find((t) => t.key === tab) || RAIL[0];
+  const railItem = rail.find((t) => t.key === tab) || rail[0];
   const q = query.trim().toLowerCase();
   const filtered = (convs || []).filter(railItem.test).filter((c) => !q || c.who.toLowerCase().includes(q) || (c.last || '').toLowerCase().includes(q));
   const needsCount = (convs || []).filter(needsPerson).length;
@@ -234,14 +244,14 @@ export const BotChatsView: React.FC = () => {
         <h2 className="text-lg font-bold text-[#0B2A44]">Live Chat</h2>
         <div className="flex items-center gap-2">
           {pres && <Button variant={pres.available ? 'primary' : 'secondary'} size="sm" loading={presBusy} onClick={() => void toggleAvail()}><span className={cx('mr-1.5 inline-block h-2 w-2 rounded-full', pres.available ? 'bg-[#49d36a]' : 'bg-[#cbd5dd]')} />{pres.available ? 'Available' : 'Away'}</Button>}
-          <Button variant="secondary" size="sm" icon={<Globe size={14} />} onClick={() => setInstall(true)}>Install widget</Button>
+          {webOn && <Button variant="secondary" size="sm" icon={<Globe size={14} />} onClick={() => setInstall(true)}>Install widget</Button>}
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
         {/* channel rail — one-tap folders (hidden on phones, where the chips below stand in) */}
         <nav className={cx('w-[76px] flex-none flex-col items-center gap-1 border-r border-[#E3EDF5] bg-[#F7FAFC] py-3', current ? 'hidden lg:flex' : 'hidden sm:flex')} aria-label="Channels">
-          {RAIL.map((r) => {
+          {rail.map((r) => {
             const on = tab === r.key;
             return (
               <button key={r.key} type="button" onClick={() => setTab(r.key)} title={r.label} aria-label={r.label} aria-pressed={on}
@@ -261,7 +271,7 @@ export const BotChatsView: React.FC = () => {
             <span className="text-xs font-semibold text-[#9CB0C0]">{filtered.length}</span>
           </div>
           <div className="flex gap-1 overflow-x-auto border-b border-[#E3EDF5] p-2 sm:hidden">
-            {RAIL.map((r) => <button key={r.key} type="button" onClick={() => setTab(r.key)} className={cx('whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', tab === r.key ? 'bg-[#0B6BB0] text-white' : 'bg-[#F2F7FB] text-[#5E778C]')}>{r.label}{r.key === 'live' && needsCount > 0 ? ` ${needsCount}` : ''}</button>)}
+            {rail.map((r) => <button key={r.key} type="button" onClick={() => setTab(r.key)} className={cx('whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', tab === r.key ? 'bg-[#0B6BB0] text-white' : 'bg-[#F2F7FB] text-[#5E778C]')}>{r.label}{r.key === 'live' && needsCount > 0 ? ` ${needsCount}` : ''}</button>)}
           </div>
           <div className="border-b border-[#E3EDF5] p-2">
             <label className="relative block">
@@ -271,7 +281,7 @@ export const BotChatsView: React.FC = () => {
           </div>
           {err ? <InlineNotice tone="warning" className="m-3">{err}</InlineNotice>
             : !convs ? <div className="p-6"><LoadingState /></div>
-            : !filtered.length ? <EmptyState icon={<MessagesSquare size={24} />} title={q ? 'No matches' : 'No conversations'} description={q ? 'Try a different name or word.' : 'Chats from your website, Instagram, Facebook and WhatsApp appear here.'} className="m-3" />
+            : !filtered.length ? <EmptyState icon={<MessagesSquare size={24} />} title={q ? 'No matches' : 'No conversations'} description={q ? 'Try a different name or word.' : fromLine} className="m-3" />
             : (
               <ul className="min-h-0 flex-1 overflow-y-auto">
                 {filtered.map((c) => {
